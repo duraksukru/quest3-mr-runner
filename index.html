@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Parmak Koşusu MR — Meta Quest 3 El Takibi Koşu Oyunu</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121a24'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%23f5b82e'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Meta Quest 3 karma gerçeklik gözlüğünde sağ elin iki parmağı ile masada yürür gibi koşabileceğin low-poly 3 şeritli WebXR Subway Surfers deneyimi."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./css/style.css" />
+  </head>
+  <body>
+    <div id="canvas-host" aria-label="3B Low-Poly Karma Gerçeklik Sahnesi"></div>
+
+    <div id="mr-overlay">
+      <!-- Active HUD -->
+      <header id="hud" class="hidden">
+        <div class="hud-top-row">
+          <div class="stat-strip">
+            <div class="stat-pill">
+              <span class="stat-label">Skor</span>
+              <span id="score-val" class="stat-value">0</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">Altın</span>
+              <span id="coin-val" class="stat-value gold">0</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">Mesafe</span>
+              <span id="dist-val" class="stat-value">0 m</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">Rekor</span>
+              <span id="best-val" class="stat-value">0</span>
+            </div>
+          </div>
+
+          <div class="hud-actions">
+            <button id="btn-calibrate" class="chip-btn hidden" type="button">Masaya Hizala</button>
+            <button id="btn-scale-mode" class="chip-btn hidden" type="button">Tam Boy Sokak</button>
+            <button id="btn-autorun" class="chip-btn" type="button">Otomatik Koş</button>
+            <button id="btn-mute" class="chip-btn" type="button">Ses Açık</button>
+            <button id="btn-exit-xr" class="chip-btn danger hidden" type="button">MR Çıkış</button>
+          </div>
+        </div>
+
+        <div class="hud-sub-row">
+          <div id="hand-pill" class="hand-pill">
+            <span id="hand-dot" class="dot preview"></span>
+            <span id="hand-text">Masaüstü önizleme</span>
+            <div class="finger-meters" title="İşaret ve Orta Parmak Yüksekliği">
+              <span id="bar-index" class="f-bar"></span>
+              <span id="bar-middle" class="f-bar middle"></span>
+            </div>
+          </div>
+
+          <div class="speed-lane-group">
+            <span class="stat-label">Hız</span>
+            <div class="speed-track">
+              <div id="speed-fill" class="speed-fill"></div>
+            </div>
+            <div class="lane-dots" aria-label="Şerit Konumu">
+              <span id="lane-dot-0" class="lane-dot"></span>
+              <span id="lane-dot-1" class="lane-dot active"></span>
+              <span id="lane-dot-2" class="lane-dot"></span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Desktop / Touch virtual 2-finger walking pad -->
+      <aside id="finger-pad" class="hidden" aria-label="Sanal İki Parmak Yürüyüş Pedi">
+        <div class="pad-title">İki Parmak Pedi (E / R)</div>
+        <div class="pad-row">
+          <button id="btn-finger-index" class="pad-btn index" type="button">İşaret (E)</button>
+          <button id="btn-finger-middle" class="pad-btn middle" type="button">Orta (R)</button>
+        </div>
+        <div class="pad-row-3">
+          <button id="btn-lane-left" class="pad-btn" type="button">← Sol</button>
+          <button id="btn-pad-jump" class="pad-btn jump" type="button">Zıpla</button>
+          <button id="btn-lane-right" class="pad-btn" type="button">Sağ →</button>
+        </div>
+      </aside>
+
+      <!-- Start Screen -->
+      <section id="start-screen" class="modal-backdrop">
+        <div class="card">
+          <h1>Parmak Koşusu MR</h1>
+          <p class="subtitle">
+            Sağ elinin işaret ve orta parmağıyla masada yürür gibi yap; low-poly 3 şeritli caddede
+            koş, engellerin üstünden atla ve altınları topla.
+          </p>
+          <div id="xr-status-badge" class="status-badge">WebXR kontrol ediliyor...</div>
+
+          <div class="guide-list">
+            <div class="guide-item">
+              <span>Koşmak için</span>
+              <span class="guide-key">2 Parmak Yürüt (E / R)</span>
+            </div>
+            <div class="guide-item">
+              <span>Şerit değiştirmek için</span>
+              <span class="guide-key">Eli Sağa / Sola Kaydır (← / →)</span>
+            </div>
+            <div class="guide-item">
+              <span>Engellerden zıplamak için</span>
+              <span class="guide-key">Parmakları Yukarı Kaldır (Boşluk)</span>
+            </div>
+          </div>
+
+          <div class="btn-group">
+            <button id="btn-start-xr" class="btn-primary hidden" type="button">
+              Karma Gerçekliği Başlat (Quest 3)
+            </button>
+            <button id="btn-start-demo" class="btn-secondary" type="button">
+              Önizleme Modunda Oyna
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Screen -->
+      <section id="gameover-screen" class="modal-backdrop hidden">
+        <div class="card">
+          <h2>Koşu Bitti!</h2>
+          <p id="crash-reason" class="subtitle">Engele takıldın.</p>
+
+          <div class="summary-grid">
+            <div class="summary-cell">
+              <span class="stat-label">Skor</span>
+              <span id="final-score" class="val">0</span>
+            </div>
+            <div class="summary-cell">
+              <span class="stat-label">Altın</span>
+              <span id="final-coins" class="val" style="color: #f5b82e">0</span>
+            </div>
+            <div class="summary-cell">
+              <span class="stat-label">Mesafe</span>
+              <span id="final-dist" class="val">0 m</span>
+            </div>
+            <div class="summary-cell">
+              <span class="stat-label">Rekor</span>
+              <span id="final-best" class="val">0</span>
+            </div>
+          </div>
+
+          <div class="btn-group">
+            <button id="btn-restart" class="btn-primary" type="button">Tekrar Koş</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>
