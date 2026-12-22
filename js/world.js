@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js';
+import * as THREE from '../vendor/three.module.js?v=3';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -36,33 +36,33 @@ export class ChristmasBoardWorld {
     this.clipFront = new THREE.Plane(new THREE.Vector3(0, 0, -1), BOARD_FRONT_Z);
     this.boardClips = []; // toggled on in tabletop MR mode
 
-    // Shared materials (low-poly, flat-shaded, Quest 3 friendly)
+    // Shared materials (low-poly, flat-shaded, guaranteed Quest 3 Adreno WebGL compatibility)
     this.mats = {
-      road: new THREE.MeshLambertMaterial({ color: 0x4b5c6e, clippingPlanes: this.boardClips }),
-      snow: new THREE.MeshLambertMaterial({ color: 0xf4f8fc, clippingPlanes: this.boardClips }),
-      snowShade: new THREE.MeshLambertMaterial({ color: 0xdbe7f3, clippingPlanes: this.boardClips }),
-      stripe: new THREE.MeshLambertMaterial({ color: 0xe6f2ff, clippingPlanes: this.boardClips }),
-      curb: new THREE.MeshLambertMaterial({ color: 0xcbd5e1, clippingPlanes: this.boardClips }),
+      road: new THREE.MeshLambertMaterial({ color: 0x4b5c6e }),
+      snow: new THREE.MeshLambertMaterial({ color: 0xf4f8fc }),
+      snowShade: new THREE.MeshLambertMaterial({ color: 0xdbe7f3 }),
+      stripe: new THREE.MeshLambertMaterial({ color: 0xe6f2ff }),
+      curb: new THREE.MeshLambertMaterial({ color: 0xcbd5e1 }),
       woodDark: new THREE.MeshLambertMaterial({ color: 0x4a2f22 }),
       woodTrim: new THREE.MeshLambertMaterial({ color: 0x6b442f }),
-      roofSnow: new THREE.MeshLambertMaterial({ color: 0xf8fbff, flatShading: true, clippingPlanes: this.boardClips }),
-      windowGlow: new THREE.MeshBasicMaterial({ color: 0xffdf80, clippingPlanes: this.boardClips }),
-      door: new THREE.MeshLambertMaterial({ color: 0x5c3424, clippingPlanes: this.boardClips }),
-      trunk: new THREE.MeshLambertMaterial({ color: 0x5c3a21, clippingPlanes: this.boardClips }),
-      pine: new THREE.MeshLambertMaterial({ color: 0x1f5f43, flatShading: true, clippingPlanes: this.boardClips }),
-      pineSnow: new THREE.MeshLambertMaterial({ color: 0xeef5fc, flatShading: true, clippingPlanes: this.boardClips }),
-      baubleRed: new THREE.MeshBasicMaterial({ color: 0xef4444, clippingPlanes: this.boardClips }),
-      baubleGold: new THREE.MeshBasicMaterial({ color: 0xfacc15, clippingPlanes: this.boardClips }),
-      lampPole: new THREE.MeshLambertMaterial({ color: 0x293545, clippingPlanes: this.boardClips }),
-      lampGlow: new THREE.MeshBasicMaterial({ color: 0xfff0b3, clippingPlanes: this.boardClips }),
-      candyRed: new THREE.MeshLambertMaterial({ color: 0xdc2626, clippingPlanes: this.boardClips }),
-      candyWhite: new THREE.MeshLambertMaterial({ color: 0xf8fafc, clippingPlanes: this.boardClips }),
-      reindeerBody: new THREE.MeshLambertMaterial({ color: 0x8b5a2b, flatShading: true, clippingPlanes: this.boardClips }),
-      reindeerLight: new THREE.MeshLambertMaterial({ color: 0xb68150, flatShading: true, clippingPlanes: this.boardClips }),
-      antler: new THREE.MeshLambertMaterial({ color: 0x52341c, clippingPlanes: this.boardClips }),
-      rudolphNose: new THREE.MeshBasicMaterial({ color: 0xff3b30, clippingPlanes: this.boardClips }),
-      sleighRed: new THREE.MeshLambertMaterial({ color: 0xb91c1c, flatShading: true, clippingPlanes: this.boardClips }),
-      sleighGold: new THREE.MeshLambertMaterial({ color: 0xf5b82e, clippingPlanes: this.boardClips }),
+      roofSnow: new THREE.MeshLambertMaterial({ color: 0xf8fbff, flatShading: true }),
+      windowGlow: new THREE.MeshBasicMaterial({ color: 0xffdf80 }),
+      door: new THREE.MeshLambertMaterial({ color: 0x5c3424 }),
+      trunk: new THREE.MeshLambertMaterial({ color: 0x5c3a21 }),
+      pine: new THREE.MeshLambertMaterial({ color: 0x1f5f43, flatShading: true }),
+      pineSnow: new THREE.MeshLambertMaterial({ color: 0xeef5fc, flatShading: true }),
+      baubleRed: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+      baubleGold: new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+      lampPole: new THREE.MeshLambertMaterial({ color: 0x293545 }),
+      lampGlow: new THREE.MeshBasicMaterial({ color: 0xfff0b3 }),
+      candyRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+      candyWhite: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
+      reindeerBody: new THREE.MeshLambertMaterial({ color: 0x8b5a2b, flatShading: true }),
+      reindeerLight: new THREE.MeshLambertMaterial({ color: 0xb68150, flatShading: true }),
+      antler: new THREE.MeshLambertMaterial({ color: 0x52341c }),
+      rudolphNose: new THREE.MeshBasicMaterial({ color: 0xff3b30 }),
+      sleighRed: new THREE.MeshLambertMaterial({ color: 0xb91c1c, flatShading: true }),
+      sleighGold: new THREE.MeshLambertMaterial({ color: 0xf5b82e }),
       santaRed: new THREE.MeshLambertMaterial({ color: 0xd62828 }),
       santaWhite: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
       santaSkin: new THREE.MeshLambertMaterial({ color: 0xf6c9a0 }),
@@ -72,13 +72,13 @@ export class ChristmasBoardWorld {
     };
 
     this.cottageMats = COTTAGE_COLORS.map(
-      (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true, clippingPlanes: this.boardClips })
+      (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true })
     );
     this.giftBoxMats = GIFT_PALETTES.map(
-      (p) => new THREE.MeshLambertMaterial({ color: p.box, flatShading: true, clippingPlanes: this.boardClips })
+      (p) => new THREE.MeshLambertMaterial({ color: p.box, flatShading: true })
     );
     this.giftRibbonMats = GIFT_PALETTES.map(
-      (p) => new THREE.MeshLambertMaterial({ color: p.ribbon, clippingPlanes: this.boardClips })
+      (p) => new THREE.MeshLambertMaterial({ color: p.ribbon })
     );
 
     // Shared geometries
@@ -328,12 +328,26 @@ export class ChristmasBoardWorld {
     const h = this.goCanvas.height;
     ctx.clearRect(0, 0, w, h);
 
+    // Helper for universal rounded rectangles (no ctx.roundRect dependency)
+    const roundRect = (x, y, rw, rh, r) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + rw - r, y);
+      ctx.quadraticCurveTo(x + rw, y, x + rw, y + r);
+      ctx.lineTo(x + rw, y + rh - r);
+      ctx.quadraticCurveTo(x + rw, y + rh, x + rw - r, y + rh);
+      ctx.lineTo(x + r, y + rh);
+      ctx.quadraticCurveTo(x, y + rh, x, y + rh - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    };
+
     // Rounded dark winter glass card
     ctx.fillStyle = 'rgba(15, 25, 38, 0.94)';
     ctx.strokeStyle = 'rgba(255, 209, 102, 0.9)';
     ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.roundRect(12, 12, w - 24, h - 24, 28);
+    roundRect(12, 12, w - 24, h - 24, 28);
     ctx.fill();
     ctx.stroke();
 
@@ -360,8 +374,7 @@ export class ChristmasBoardWorld {
 
     // PLAY AGAIN button
     ctx.fillStyle = '#f5b82e';
-    ctx.beginPath();
-    ctx.roundRect(86, 198, w - 172, 68, 18);
+    roundRect(86, 198, w - 172, 68, 18);
     ctx.fill();
 
     ctx.fillStyle = '#141921';
@@ -862,12 +875,16 @@ export class ChristmasBoardWorld {
       this.distance += dz;
       for (const chunk of this.chunks) {
         chunk.group.position.z += dz;
+        chunk.group.visible =
+          chunk.group.position.z > BOARD_BACK_Z - CHUNK_LENGTH * 0.6 &&
+          chunk.group.position.z < BOARD_FRONT_Z + CHUNK_LENGTH * 0.35;
         if (chunk.group.position.z > BOARD_FRONT_Z + CHUNK_LENGTH * 0.65) {
           let minZ = Infinity;
           for (const other of this.chunks) {
             if (other.group.position.z < minZ) minZ = other.group.position.z;
           }
           chunk.group.position.z = minZ - CHUNK_LENGTH;
+          chunk.group.visible = true;
           this.populateHazards(chunk);
         }
       }

@@ -1,7 +1,7 @@
-import * as THREE from '../vendor/three.module.js';
-import { ChristmasBoardWorld } from './world.js';
-import { HandLockedTracker } from './handTracker.js';
-import { SoundFX } from './audio.js';
+import * as THREE from '../vendor/three.module.js?v=3';
+import { ChristmasBoardWorld } from './world.js?v=3';
+import { HandLockedTracker } from './handTracker.js?v=3';
+import { SoundFX } from './audio.js?v=3';
 
 const STORAGE_BEST_KEY = 'santa_tabletop_mr_best';
 
@@ -62,13 +62,19 @@ const dom = {
   btnLaneRight: document.getElementById('btn-lane-right')
 };
 
-// Renderer with localClippingEnabled for crisp tabletop board-game edges
+// Surface any unexpected runtime error cleanly in Quest 3 UI
+window.addEventListener('error', (e) => {
+  if (dom.xrStatusBadge) {
+    dom.xrStatusBadge.textContent = `Error: ${e.message || 'Unknown error'}`;
+  }
+});
+
+// Standard WebGLRenderer (no localClippingEnabled for guaranteed Quest 3 compatibility)
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
   alpha: true,
   powerPreference: 'high-performance'
 });
-renderer.localClippingEnabled = true;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x000000, 0);

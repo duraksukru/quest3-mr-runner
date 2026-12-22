@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js';
+import * as THREE from '../vendor/three.module.js?v=3';
 
 /**
  * Meta Quest 3 WebXR Hand Tracker for hand-locked tabletop board runner.
