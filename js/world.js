@@ -1,119 +1,124 @@
 import * as THREE from '../vendor/three.module.js';
 
-export const LANE_WIDTH = 2.4;
+export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
-export const CHUNK_LENGTH = 16;
-export const NUM_CHUNKS = 7;
+export const CHUNK_LENGTH = 12;
+export const NUM_CHUNKS = 5;
 
-// Warm sunlit low-poly palette (high contrast in MR passthrough & desktop preview)
-const BUILDING_COLORS = [
-  0xe76f51, // terracotta
-  0xf4a261, // warm apricot
-  0xe9c46a, // sunlit ochre
-  0x2a9d8f, // coastal teal
-  0x457b9d, // slate sky
-  0xf1ede4, // limestone cream
-  0x6b9080, // muted sage
-  0xd98a6c  // dusty coral
+const BOARD_WIDTH = 16.4;
+const BOARD_BACK_Z = -30;
+const BOARD_FRONT_Z = 5.5;
+
+const COTTAGE_COLORS = [
+  0xb23a48, // festive cranberry
+  0x2d6a4f, // pine green
+  0x8d5b4c, // cozy timber
+  0xede7dc, // warm snow cream
+  0x3b607e, // winter slate
+  0xc87d55  // gingerbread
 ];
 
-const ROOF_COLORS = [0x2f3e46, 0x3d405b, 0x5c4742, 0x4a5759];
-const AWNING_COLORS = [0xe63946, 0x2a9d8f, 0xf4a261, 0x1d3557];
+const GIFT_PALETTES = [
+  { box: 0xe63946, ribbon: 0xffd166 },
+  { box: 0x22c58b, ribbon: 0xffffff },
+  { box: 0x38bdf8, ribbon: 0xf8fafc },
+  { box: 0xf59e0b, ribbon: 0xb91c1c }
+];
 
-export class LowPolyRunnerWorld {
+export class ChristmasBoardWorld {
   constructor(scene) {
     this.scene = scene;
     this.root = new THREE.Group();
     this.scene.add(this.root);
 
-    // Shared materials (minimizes shader/material switches for Quest 3 performance)
+    // Local clipping planes for compact tabletop "board game" edges in MR
+    this.clipBack = new THREE.Plane(new THREE.Vector3(0, 0, 1), -BOARD_BACK_Z);
+    this.clipFront = new THREE.Plane(new THREE.Vector3(0, 0, -1), BOARD_FRONT_Z);
+    this.boardClips = []; // toggled on in tabletop MR mode
+
+    // Shared materials (low-poly, flat-shaded, Quest 3 friendly)
     this.mats = {
-      asphalt: new THREE.MeshLambertMaterial({ color: 0x343a46 }),
-      sidewalk: new THREE.MeshLambertMaterial({ color: 0xd5cfc4 }),
-      curb: new THREE.MeshLambertMaterial({ color: 0x9aa0a6 }),
-      stripe: new THREE.MeshLambertMaterial({ color: 0xf8f9fa }),
-      yellowLine: new THREE.MeshLambertMaterial({ color: 0xf5b82e }),
-      grass: new THREE.MeshLambertMaterial({ color: 0x5c946e }),
-      trunk: new THREE.MeshLambertMaterial({ color: 0x6f4e37 }),
-      foliage: new THREE.MeshLambertMaterial({ color: 0x3d8b5f, flatShading: true }),
-      foliageLight: new THREE.MeshLambertMaterial({ color: 0x58a572, flatShading: true }),
-      windowLit: new THREE.MeshLambertMaterial({ color: 0xffe8a3 }),
-      windowDark: new THREE.MeshLambertMaterial({ color: 0x253240 }),
-      lampPole: new THREE.MeshLambertMaterial({ color: 0x394452 }),
-      lampBulb: new THREE.MeshBasicMaterial({ color: 0xfff3c4 }),
-      coin: new THREE.MeshStandardMaterial({
-        color: 0xffc82c,
-        roughness: 0.25,
-        metalness: 0.72,
-        flatShading: true,
-        emissive: 0x6b4300,
-        emissiveIntensity: 0.25
-      }),
-      barrierRed: new THREE.MeshLambertMaterial({ color: 0xe85d4a }),
-      barrierWhite: new THREE.MeshLambertMaterial({ color: 0xfafafa }),
-      metalLeg: new THREE.MeshLambertMaterial({ color: 0x4b5563 }),
-      coneOrange: new THREE.MeshLambertMaterial({ color: 0xf97316 }),
-      tramBody: new THREE.MeshLambertMaterial({ color: 0x2b6cb0 }),
-      tramStripe: new THREE.MeshLambertMaterial({ color: 0xf5b82e }),
-      tramGlass: new THREE.MeshLambertMaterial({ color: 0x90cdf4 }),
-      runnerSkin: new THREE.MeshLambertMaterial({ color: 0xf4c7a1 }),
-      runnerJacket: new THREE.MeshLambertMaterial({ color: 0x0ea5e9 }),
-      runnerPants: new THREE.MeshLambertMaterial({ color: 0x1e293b }),
-      runnerShoes: new THREE.MeshLambertMaterial({ color: 0xf5b82e }),
-      runnerCap: new THREE.MeshLambertMaterial({ color: 0xe85d4a }),
-      runnerPack: new THREE.MeshLambertMaterial({ color: 0x22c58b })
+      road: new THREE.MeshLambertMaterial({ color: 0x4b5c6e, clippingPlanes: this.boardClips }),
+      snow: new THREE.MeshLambertMaterial({ color: 0xf4f8fc, clippingPlanes: this.boardClips }),
+      snowShade: new THREE.MeshLambertMaterial({ color: 0xdbe7f3, clippingPlanes: this.boardClips }),
+      stripe: new THREE.MeshLambertMaterial({ color: 0xe6f2ff, clippingPlanes: this.boardClips }),
+      curb: new THREE.MeshLambertMaterial({ color: 0xcbd5e1, clippingPlanes: this.boardClips }),
+      woodDark: new THREE.MeshLambertMaterial({ color: 0x4a2f22 }),
+      woodTrim: new THREE.MeshLambertMaterial({ color: 0x6b442f }),
+      roofSnow: new THREE.MeshLambertMaterial({ color: 0xf8fbff, flatShading: true, clippingPlanes: this.boardClips }),
+      windowGlow: new THREE.MeshBasicMaterial({ color: 0xffdf80, clippingPlanes: this.boardClips }),
+      door: new THREE.MeshLambertMaterial({ color: 0x5c3424, clippingPlanes: this.boardClips }),
+      trunk: new THREE.MeshLambertMaterial({ color: 0x5c3a21, clippingPlanes: this.boardClips }),
+      pine: new THREE.MeshLambertMaterial({ color: 0x1f5f43, flatShading: true, clippingPlanes: this.boardClips }),
+      pineSnow: new THREE.MeshLambertMaterial({ color: 0xeef5fc, flatShading: true, clippingPlanes: this.boardClips }),
+      baubleRed: new THREE.MeshBasicMaterial({ color: 0xef4444, clippingPlanes: this.boardClips }),
+      baubleGold: new THREE.MeshBasicMaterial({ color: 0xfacc15, clippingPlanes: this.boardClips }),
+      lampPole: new THREE.MeshLambertMaterial({ color: 0x293545, clippingPlanes: this.boardClips }),
+      lampGlow: new THREE.MeshBasicMaterial({ color: 0xfff0b3, clippingPlanes: this.boardClips }),
+      candyRed: new THREE.MeshLambertMaterial({ color: 0xdc2626, clippingPlanes: this.boardClips }),
+      candyWhite: new THREE.MeshLambertMaterial({ color: 0xf8fafc, clippingPlanes: this.boardClips }),
+      reindeerBody: new THREE.MeshLambertMaterial({ color: 0x8b5a2b, flatShading: true, clippingPlanes: this.boardClips }),
+      reindeerLight: new THREE.MeshLambertMaterial({ color: 0xb68150, flatShading: true, clippingPlanes: this.boardClips }),
+      antler: new THREE.MeshLambertMaterial({ color: 0x52341c, clippingPlanes: this.boardClips }),
+      rudolphNose: new THREE.MeshBasicMaterial({ color: 0xff3b30, clippingPlanes: this.boardClips }),
+      sleighRed: new THREE.MeshLambertMaterial({ color: 0xb91c1c, flatShading: true, clippingPlanes: this.boardClips }),
+      sleighGold: new THREE.MeshLambertMaterial({ color: 0xf5b82e, clippingPlanes: this.boardClips }),
+      santaRed: new THREE.MeshLambertMaterial({ color: 0xd62828 }),
+      santaWhite: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
+      santaSkin: new THREE.MeshLambertMaterial({ color: 0xf6c9a0 }),
+      santaBelt: new THREE.MeshLambertMaterial({ color: 0x1e293b }),
+      santaGold: new THREE.MeshLambertMaterial({ color: 0xf5b82e }),
+      sackGreen: new THREE.MeshLambertMaterial({ color: 0x2d6a4f })
     };
 
-    this.buildingMats = BUILDING_COLORS.map(
-      (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true })
+    this.cottageMats = COTTAGE_COLORS.map(
+      (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true, clippingPlanes: this.boardClips })
     );
-    this.roofMats = ROOF_COLORS.map(
-      (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true })
+    this.giftBoxMats = GIFT_PALETTES.map(
+      (p) => new THREE.MeshLambertMaterial({ color: p.box, flatShading: true, clippingPlanes: this.boardClips })
     );
-    this.awningMats = AWNING_COLORS.map(
-      (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true })
+    this.giftRibbonMats = GIFT_PALETTES.map(
+      (p) => new THREE.MeshLambertMaterial({ color: p.ribbon, clippingPlanes: this.boardClips })
     );
 
     // Shared geometries
     this.geos = {
       box: new THREE.BoxGeometry(1, 1, 1),
-      coin: new THREE.CylinderGeometry(0.42, 0.42, 0.12, 8),
-      cone: new THREE.ConeGeometry(0.32, 0.78, 6),
-      treeTop: new THREE.DodecahedronGeometry(0.85, 0),
-      lampHead: new THREE.BoxGeometry(0.42, 0.14, 0.22),
-      particle: new THREE.OctahedronGeometry(0.11, 0)
+      pineCone: new THREE.ConeGeometry(0.95, 1.85, 6),
+      roofCone: new THREE.ConeGeometry(1, 1, 4),
+      bauble: new THREE.SphereGeometry(0.14, 6, 5),
+      particle: new THREE.OctahedronGeometry(0.12, 0),
+      nose: new THREE.SphereGeometry(0.14, 8, 6)
     };
-    this.geos.coin.rotateZ(Math.PI / 2);
+    this.geos.roofCone.rotateY(Math.PI / 4);
 
+    // Build tabletop wooden board-game frame
+    this.boardFrame = this.buildBoardFrame();
+    this.root.add(this.boardFrame);
+
+    // Falling snow particle system
+    this.snowSystem = this.buildFallingSnow();
+    this.root.add(this.snowSystem);
+
+    // World chunks, pools, and runner
     this.chunks = [];
-    this.obstacles = [];
-    this.coins = [];
-    this.particles = [];
     this.particlePool = [];
-
-    // Runner physics & visual state
-    this.runner = this.buildRunner();
-    this.runner.position.set(0, 0, 0);
+    this.runner = this.buildSantaRunner();
     this.root.add(this.runner);
 
-    // Subtle ground shadow blob (zero shadow map cost!)
-    const shadowGeo = new THREE.CircleGeometry(0.58, 12);
+    const shadowGeo = new THREE.CircleGeometry(0.56, 12);
     shadowGeo.rotateX(-Math.PI / 2);
     this.runnerShadow = new THREE.Mesh(
       shadowGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0x000000,
-        transparent: true,
-        opacity: 0.28,
-        depthWrite: false
-      })
+      new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.25, depthWrite: false })
     );
-    this.runnerShadow.position.y = 0.03;
+    this.runnerShadow.position.y = 0.035;
     this.root.add(this.runnerShadow);
 
     this.runnerState = {
-      lane: 0,
       x: 0,
+      targetX: 0,
+      lane: 0,
       y: 0,
       vy: 0,
       grounded: true,
@@ -121,69 +126,270 @@ export class LowPolyRunnerWorld {
       squash: 1
     };
 
-    // Scale mode: 'diorama' (tabletop MR) or 'immersive' (full scale street)
-    this.mode = 'preview';
-    this.distance = 0;
+    // 3D in-world Game Over Sign & Restart Button (always visible in Quest 3 MR!)
+    this.gameOverBoard = this.buildGameOverBoard();
+    this.gameOverBoard.visible = false;
+    this.root.add(this.gameOverBoard);
 
-    // Build initial chunks
+    this.distance = 0;
+    this.mode = 'preview';
     this.initChunks();
     this.initParticlePool();
   }
 
-  buildRunner() {
+  buildBoardFrame() {
+    const g = new THREE.Group();
+    const len = BOARD_FRONT_Z - BOARD_BACK_Z;
+    const midZ = (BOARD_FRONT_Z + BOARD_BACK_Z) * 0.5;
+    const rimH = 0.65;
+    const rimT = 0.72;
+
+    // Solid bottom tray
+    const base = new THREE.Mesh(this.geos.box, this.mats.woodDark);
+    base.scale.set(BOARD_WIDTH + rimT * 2, 0.55, len + rimT * 2);
+    base.position.set(0, -0.52, midZ);
+    g.add(base);
+
+    // Side wooden rails
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(this.geos.box, this.mats.woodTrim);
+      rail.scale.set(rimT, rimH, len + rimT * 2);
+      rail.position.set(side * (BOARD_WIDTH * 0.5 + rimT * 0.5), 0.02, midZ);
+      g.add(rail);
+    }
+
+    // Back and front wooden rails
+    const backRail = new THREE.Mesh(this.geos.box, this.mats.woodTrim);
+    backRail.scale.set(BOARD_WIDTH + rimT * 2, rimH + 0.2, rimT);
+    backRail.position.set(0, 0.1, BOARD_BACK_Z - rimT * 0.5);
+    g.add(backRail);
+
+    const frontRail = new THREE.Mesh(this.geos.box, this.mats.woodTrim);
+    frontRail.scale.set(BOARD_WIDTH + rimT * 2, rimH, rimT);
+    frontRail.position.set(0, 0.02, BOARD_FRONT_Z + rimT * 0.5);
+    g.add(frontRail);
+
+    // Festive candy-cane corner posts with gold baubles
+    const postGeo = new THREE.CylinderGeometry(0.32, 0.34, 1.35, 8);
+    const goldMat = new THREE.MeshBasicMaterial({ color: 0xf5b82e });
+    const postRed = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+    const corners = [
+      [-BOARD_WIDTH * 0.5 - rimT * 0.4, BOARD_BACK_Z - rimT * 0.4],
+      [BOARD_WIDTH * 0.5 + rimT * 0.4, BOARD_BACK_Z - rimT * 0.4],
+      [-BOARD_WIDTH * 0.5 - rimT * 0.4, BOARD_FRONT_Z + rimT * 0.4],
+      [BOARD_WIDTH * 0.5 + rimT * 0.4, BOARD_FRONT_Z + rimT * 0.4]
+    ];
+    for (const [cx, cz] of corners) {
+      const post = new THREE.Mesh(postGeo, postRed);
+      post.position.set(cx, 0.55, cz);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 6), goldMat);
+      knob.position.set(cx, 1.35, cz);
+      g.add(post, knob);
+    }
+
+    return g;
+  }
+
+  buildFallingSnow() {
+    const count = 240;
+    const positions = new Float32Array(count * 3);
+    this.snowSpeeds = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * BOARD_WIDTH;
+      positions[i * 3 + 1] = Math.random() * 11;
+      positions[i * 3 + 2] = BOARD_BACK_Z + Math.random() * (BOARD_FRONT_Z - BOARD_BACK_Z);
+      this.snowSpeeds[i] = 1.4 + Math.random() * 1.8;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      size: 0.34,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false
+    });
+    return new THREE.Points(geo, mat);
+  }
+
+  buildSantaRunner() {
     const g = new THREE.Group();
 
-    // Torso
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.36), this.mats.runnerJacket);
-    torso.position.y = 1.05;
+    // Red Santa coat torso
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.72, 0.38), this.mats.santaRed);
+    torso.position.y = 1.04;
     g.add(torso);
 
-    // Backpack
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.22), this.mats.runnerPack);
-    pack.position.set(0, 1.08, 0.27);
-    g.add(pack);
+    // White fur trim
+    const furHem = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.42), this.mats.santaWhite);
+    furHem.position.y = 0.72;
+    g.add(furHem);
+
+    // Belt + gold buckle
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.67, 0.12, 0.41), this.mats.santaBelt);
+    belt.position.y = 0.96;
+    g.add(belt);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.15, 0.08), this.mats.santaGold);
+    buckle.position.set(0, 0.96, -0.21);
+    g.add(buckle);
+
+    // Green gift sack on back
+    const sack = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.56, 0.28), this.mats.sackGreen);
+    sack.position.set(0, 1.12, 0.28);
+    g.add(sack);
 
     // Head
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.48, 0.48), this.mats.runnerSkin);
-    head.position.y = 1.66;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.46, 0.48), this.mats.santaSkin);
+    head.position.y = 1.64;
     g.add(head);
 
-    // Cap & visor
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.22, 0.52), this.mats.runnerCap);
-    cap.position.y = 1.88;
-    g.add(cap);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.28), this.mats.runnerCap);
-    visor.position.set(0, 1.79, -0.32);
-    g.add(visor);
+    // Fluffy white beard
+    const beard = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.22, 0.24), this.mats.santaWhite);
+    beard.position.set(0, 1.48, -0.2);
+    g.add(beard);
 
-    // Limbs (pivoted at shoulder/hip)
-    const armGeo = new THREE.BoxGeometry(0.19, 0.58, 0.19);
-    armGeo.translate(0, -0.25, 0);
-    const leftArm = new THREE.Mesh(armGeo, this.mats.runnerJacket);
-    leftArm.position.set(-0.42, 1.35, 0);
-    const rightArm = new THREE.Mesh(armGeo, this.mats.runnerJacket);
-    rightArm.position.set(0.42, 1.35, 0);
+    // Santa hat with pom-pom
+    const hatBrim = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.14, 0.54), this.mats.santaWhite);
+    hatBrim.position.y = 1.88;
+    const hatTop = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.54, 6), this.mats.santaRed);
+    hatTop.position.set(0, 2.15, 0.06);
+    hatTop.rotation.x = 0.28;
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), this.mats.santaWhite);
+    pom.position.set(0, 2.38, 0.18);
+    g.add(hatBrim, hatTop, pom);
+
+    // Arms & mittens
+    const armGeo = new THREE.BoxGeometry(0.19, 0.54, 0.19);
+    armGeo.translate(0, -0.24, 0);
+    const leftArm = new THREE.Mesh(armGeo, this.mats.santaRed);
+    leftArm.position.set(-0.42, 1.32, 0);
+    const rightArm = new THREE.Mesh(armGeo, this.mats.santaRed);
+    rightArm.position.set(0.42, 1.32, 0);
+    const mittenGeo = new THREE.BoxGeometry(0.2, 0.16, 0.2);
+    const lMit = new THREE.Mesh(mittenGeo, this.mats.santaWhite);
+    lMit.position.y = -0.52;
+    const rMit = new THREE.Mesh(mittenGeo, this.mats.santaWhite);
+    rMit.position.y = -0.52;
+    leftArm.add(lMit);
+    rightArm.add(rMit);
     g.add(leftArm, rightArm);
 
-    const legGeo = new THREE.BoxGeometry(0.22, 0.62, 0.24);
-    legGeo.translate(0, -0.31, 0);
-    const leftLeg = new THREE.Mesh(legGeo, this.mats.runnerPants);
-    leftLeg.position.set(-0.18, 0.7, 0);
-    const rightLeg = new THREE.Mesh(legGeo, this.mats.runnerPants);
-    rightLeg.position.set(0.18, 0.7, 0);
-
-    const shoeGeo = new THREE.BoxGeometry(0.25, 0.16, 0.36);
-    const lShoe = new THREE.Mesh(shoeGeo, this.mats.runnerShoes);
-    lShoe.position.set(0, -0.62, -0.05);
-    const rShoe = new THREE.Mesh(shoeGeo, this.mats.runnerShoes);
-    rShoe.position.set(0, -0.62, -0.05);
-    leftLeg.add(lShoe);
-    rightLeg.add(rShoe);
-
+    // Legs & boots
+    const legGeo = new THREE.BoxGeometry(0.22, 0.58, 0.24);
+    legGeo.translate(0, -0.29, 0);
+    const leftLeg = new THREE.Mesh(legGeo, this.mats.santaRed);
+    leftLeg.position.set(-0.18, 0.68, 0);
+    const rightLeg = new THREE.Mesh(legGeo, this.mats.santaRed);
+    rightLeg.position.set(0.18, 0.68, 0);
+    const bootGeo = new THREE.BoxGeometry(0.25, 0.18, 0.36);
+    const lBoot = new THREE.Mesh(bootGeo, this.mats.santaBelt);
+    lBoot.position.set(0, -0.58, -0.05);
+    const rBoot = new THREE.Mesh(bootGeo, this.mats.santaBelt);
+    rBoot.position.set(0, -0.58, -0.05);
+    leftLeg.add(lBoot);
+    rightLeg.add(rBoot);
     g.add(leftLeg, rightLeg);
 
     g.userData = { leftArm, rightArm, leftLeg, rightLeg };
     return g;
+  }
+
+  buildGameOverBoard() {
+    const g = new THREE.Group();
+    g.position.set(0, 4.2, -3.2);
+
+    this.goCanvas = document.createElement('canvas');
+    this.goCanvas.width = 512;
+    this.goCanvas.height = 320;
+    this.goCtx = this.goCanvas.getContext('2d');
+    this.goTexture = new THREE.CanvasTexture(this.goCanvas);
+
+    const panel = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.2, 5.1),
+      new THREE.MeshBasicMaterial({ map: this.goTexture, transparent: true })
+    );
+    g.add(panel);
+
+    // Invisible larger hit box for poking the 3D PLAY AGAIN button with a hand
+    this.restartBtnMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(5.6, 1.5, 1.4),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    this.restartBtnMesh.position.set(0, -1.35, 0.35);
+    g.add(this.restartBtnMesh);
+
+    this.updateGameOverBoard(0, 0, 0);
+    return g;
+  }
+
+  updateGameOverBoard(score, gifts, best) {
+    const ctx = this.goCtx;
+    const w = this.goCanvas.width;
+    const h = this.goCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Rounded dark winter glass card
+    ctx.fillStyle = 'rgba(15, 25, 38, 0.94)';
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.9)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(12, 12, w - 24, h - 24, 28);
+    ctx.fill();
+    ctx.stroke();
+
+    // Title
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 46px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('GAME OVER', w / 2, 78);
+
+    // Stats row
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '600 18px system-ui, sans-serif';
+    ctx.fillText('SCORE', 118, 126);
+    ctx.fillText('GIFTS', w / 2, 126);
+    ctx.fillText('BEST', w - 118, 126);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 34px system-ui, sans-serif';
+    ctx.fillText(String(score), 118, 166);
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText(String(gifts), w / 2, 166);
+    ctx.fillStyle = '#6ee7b7';
+    ctx.fillText(String(best), w - 118, 166);
+
+    // PLAY AGAIN button
+    ctx.fillStyle = '#f5b82e';
+    ctx.beginPath();
+    ctx.roundRect(86, 198, w - 172, 68, 18);
+    ctx.fill();
+
+    ctx.fillStyle = '#141921';
+    ctx.font = '800 30px system-ui, sans-serif';
+    ctx.fillText('PLAY AGAIN', w / 2, 243);
+
+    // Gesture hint
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '600 16px system-ui, sans-serif';
+    ctx.fillText('Raise hand, pinch, or tap button to restart', w / 2, 290);
+
+    this.goTexture.needsUpdate = true;
+  }
+
+  getRestartButtonWorldBox() {
+    if (!this.gameOverBoard.visible) return null;
+    this.restartBtnMesh.updateWorldMatrix(true, false);
+    const box = new THREE.Box3().setFromObject(this.restartBtnMesh);
+    // Slightly generous padding for effortless hand-tap in MR
+    box.expandByScalar(0.06);
+    return box;
+  }
+
+  setGameOverVisible(visible, score = 0, gifts = 0, best = 0) {
+    this.gameOverBoard.visible = visible;
+    if (visible) {
+      this.updateGameOverBoard(score, gifts, best);
+    }
   }
 
   initParticlePool() {
@@ -194,16 +400,11 @@ export class LowPolyRunnerWorld {
       );
       mesh.visible = false;
       this.root.add(mesh);
-      this.particlePool.push({
-        mesh,
-        vel: new THREE.Vector3(),
-        life: 0,
-        maxLife: 0.45
-      });
+      this.particlePool.push({ mesh, vel: new THREE.Vector3(), life: 0, maxLife: 0.45 });
     }
   }
 
-  spawnBurst(x, y, z, color = 0xffd166, count = 7) {
+  spawnBurst(x, y, z, color = 0xffd166, count = 8) {
     let spawned = 0;
     for (const p of this.particlePool) {
       if (p.life > 0) continue;
@@ -213,9 +414,9 @@ export class LowPolyRunnerWorld {
       p.mesh.material.color.setHex(color);
       p.mesh.position.set(x, y, z);
       p.mesh.scale.setScalar(1);
-      const angle = (spawned / count) * Math.PI * 2 + Math.random() * 0.4;
-      const spd = 2.0 + Math.random() * 2.8;
-      p.vel.set(Math.cos(angle) * spd, 2.2 + Math.random() * 3.2, Math.sin(angle) * spd);
+      const a = (spawned / count) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 2.0 + Math.random() * 2.5;
+      p.vel.set(Math.cos(a) * spd, 2.2 + Math.random() * 3.0, Math.sin(a) * spd);
       spawned++;
       if (spawned >= count) break;
     }
@@ -224,13 +425,10 @@ export class LowPolyRunnerWorld {
   initChunks() {
     for (const c of this.chunks) this.root.remove(c.group);
     this.chunks = [];
-    this.obstacles = [];
-    this.coins = [];
 
     for (let i = 0; i < NUM_CHUNKS; i++) {
-      const zCenter = -i * CHUNK_LENGTH;
       const chunk = this.createChunk(i >= 2);
-      chunk.group.position.z = zCenter;
+      chunk.group.position.z = BOARD_FRONT_Z - CHUNK_LENGTH * 0.5 - i * CHUNK_LENGTH;
       this.root.add(chunk.group);
       this.chunks.push(chunk);
     }
@@ -238,8 +436,9 @@ export class LowPolyRunnerWorld {
 
   reset() {
     this.distance = 0;
-    this.runnerState.lane = 0;
     this.runnerState.x = 0;
+    this.runnerState.targetX = 0;
+    this.runnerState.lane = 0;
     this.runnerState.y = 0;
     this.runnerState.vy = 0;
     this.runnerState.grounded = true;
@@ -248,29 +447,36 @@ export class LowPolyRunnerWorld {
     this.runner.position.set(0, 0, 0);
     this.runner.rotation.set(0, 0, 0);
     this.runner.scale.set(1, 1, 1);
+    this.setGameOverVisible(false);
 
     for (const p of this.particlePool) {
       p.life = 0;
       p.mesh.visible = false;
     }
-
     this.initChunks();
   }
 
-  applyPlacement(mode, tableY = 0.72, centerZ = -0.35) {
+  setClipPlanesActive(active) {
+    this.boardClips.length = 0;
+    if (active) {
+      this.boardClips.push(this.clipBack, this.clipFront);
+    }
+  }
+
+  applyPlacement(mode, tableY = 0.72, centerX = 0, centerZ = -0.35) {
     this.mode = mode;
-    if (mode === 'diorama') {
-      // Tabletop miniature street floating cleanly over the user's real desk
-      this.root.scale.setScalar(0.19);
-      this.root.position.set(0, tableY + 0.01, centerZ - 0.85);
-    } else if (mode === 'immersive') {
-      // Full-scale low-poly street around the user while hand stays visible in MR passthrough
-      this.root.scale.setScalar(1.0);
-      this.root.position.set(0, 0, 1.8);
+    if (mode === 'tabletop') {
+      // Compact cozy Christmas board game right on the user's real table!
+      this.root.scale.setScalar(0.056);
+      this.root.position.set(centerX, tableY - 0.02, centerZ - 0.28);
+      this.boardFrame.visible = true;
+      this.setClipPlanesActive(true);
     } else {
-      // Desktop / non-XR preview
+      // Desktop preview framing the whole snowy board game cleanly
       this.root.scale.setScalar(1.0);
       this.root.position.set(0, 0, 0);
+      this.boardFrame.visible = true;
+      this.setClipPlanesActive(true);
     }
   }
 
@@ -279,308 +485,352 @@ export class LowPolyRunnerWorld {
     const dynamicItems = new THREE.Group();
     group.add(dynamicItems);
 
-    const roadWidth = LANE_WIDTH * 3 + 0.8;
+    const roadW = LANE_WIDTH * 3 + 0.8;
 
-    // Main asphalt roadbed (3 lanes)
-    const road = new THREE.Mesh(this.geos.box, this.mats.asphalt);
-    road.scale.set(roadWidth, 0.25, CHUNK_LENGTH);
+    // Snow-frosted street surface
+    const road = new THREE.Mesh(this.geos.box, this.mats.road);
+    road.scale.set(roadW, 0.25, CHUNK_LENGTH);
     road.position.set(0, -0.125, 0);
     group.add(road);
 
-    // Subtle yellow outer shoulder lines
+    // Subtle snow edges on left & right shoulders
     for (const side of [-1, 1]) {
-      const edge = new THREE.Mesh(this.geos.box, this.mats.yellowLine);
-      edge.scale.set(0.12, 0.03, CHUNK_LENGTH);
-      edge.position.set(side * (roadWidth * 0.5 - 0.28), 0.01, 0);
-      group.add(edge);
+      const snowStrip = new THREE.Mesh(this.geos.box, this.mats.snowShade);
+      snowStrip.scale.set(0.42, 0.05, CHUNK_LENGTH);
+      snowStrip.position.set(side * (roadW * 0.5 - 0.2), 0.015, 0);
+      group.add(snowStrip);
     }
 
-    // Dashed white lane dividers separating the 3 lanes
+    // Crisp icy lane dividers
     for (const divX of [-LANE_WIDTH * 0.5, LANE_WIDTH * 0.5]) {
-      for (let d = -CHUNK_LENGTH * 0.375; d <= CHUNK_LENGTH * 0.375; d += 4) {
+      for (let d = -CHUNK_LENGTH * 0.35; d <= CHUNK_LENGTH * 0.35; d += 3.2) {
         const dash = new THREE.Mesh(this.geos.box, this.mats.stripe);
-        dash.scale.set(0.14, 0.025, 1.9);
+        dash.scale.set(0.14, 0.025, 1.5);
         dash.position.set(divX, 0.012, d);
         group.add(dash);
       }
     }
 
-    // Sidewalks & curbs left and right
-    const swWidth = 2.6;
+    // Snowy sidewalks, festive lamps, decorated pines & alpine cottages
+    const swW = 4.2;
     for (const side of [-1, 1]) {
-      const curb = new THREE.Mesh(this.geos.box, this.mats.curb);
-      curb.scale.set(0.28, 0.22, CHUNK_LENGTH);
-      curb.position.set(side * (roadWidth * 0.5 + 0.14), 0.09, 0);
-      group.add(curb);
-
-      const sw = new THREE.Mesh(this.geos.box, this.mats.sidewalk);
-      sw.scale.set(swWidth, 0.2, CHUNK_LENGTH);
-      sw.position.set(side * (roadWidth * 0.5 + 0.28 + swWidth * 0.5), 0.08, 0);
+      const sw = new THREE.Mesh(this.geos.box, this.mats.snow);
+      sw.scale.set(swW, 0.22, CHUNK_LENGTH);
+      sw.position.set(side * (roadW * 0.5 + swW * 0.5), 0.09, 0);
       group.add(sw);
 
-      // Street lamp (1 per side per chunk)
-      const lampZ = side === -1 ? -3.5 : 3.5;
-      const lampX = side * (roadWidth * 0.5 + 0.65);
+      // Lamp post
+      const lz = side === -1 ? -2.8 : 2.8;
+      const lx = side * (roadW * 0.5 + 0.55);
       const pole = new THREE.Mesh(this.geos.box, this.mats.lampPole);
-      pole.scale.set(0.14, 4.4, 0.14);
-      pole.position.set(lampX, 2.3, lampZ);
-      group.add(pole);
+      pole.scale.set(0.14, 3.2, 0.14);
+      pole.position.set(lx, 1.75, lz);
+      const bulb = new THREE.Mesh(this.geos.box, this.mats.lampGlow);
+      bulb.scale.set(0.36, 0.36, 0.36);
+      bulb.position.set(lx, 3.45, lz);
+      group.add(pole, bulb);
 
-      const arm = new THREE.Mesh(this.geos.box, this.mats.lampPole);
-      arm.scale.set(0.9, 0.12, 0.12);
-      arm.position.set(lampX - side * 0.4, 4.45, lampZ);
-      group.add(arm);
+      // Snow-covered pine tree with ornaments
+      const tz = side === -1 ? 3.2 : -3.2;
+      const tx = side * (roadW * 0.5 + 1.25);
+      group.add(this.buildSnowPine(tx, 0.2, tz));
 
-      const bulb = new THREE.Mesh(this.geos.lampHead, this.mats.lampBulb);
-      bulb.position.set(lampX - side * 0.72, 4.35, lampZ);
-      group.add(bulb);
-
-      // Low-poly street tree alternating
-      if (Math.random() > 0.32) {
-        const treeZ = side === -1 ? 4.2 : -4.2;
-        const treeX = side * (roadWidth * 0.5 + 1.35);
-        const trunk = new THREE.Mesh(this.geos.box, this.mats.trunk);
-        trunk.scale.set(0.28, 1.35, 0.28);
-        trunk.position.set(treeX, 0.85, treeZ);
-        group.add(trunk);
-
-        const crown = new THREE.Mesh(
-          this.geos.treeTop,
-          Math.random() > 0.5 ? this.mats.foliage : this.mats.foliageLight
-        );
-        crown.position.set(treeX, 2.05, treeZ);
-        crown.scale.setScalar(0.85 + Math.random() * 0.32);
-        crown.rotation.y = Math.random() * Math.PI;
-        group.add(crown);
-      }
-
-      // Low-poly buildings lining left & right sides
-      this.populateBuildings(group, side, roadWidth * 0.5 + swWidth + 0.5);
+      // Alpine snowy cottage on each side
+      group.add(this.buildCottage(side, side * (roadW * 0.5 + 2.85), (Math.random() - 0.5) * 1.2));
     }
 
-    const chunk = { group, dynamicItems, obstacles: [], coins: [] };
-    if (withHazards) {
-      this.populateChunkHazards(chunk);
-    }
+    const chunk = { group, dynamicItems, obstacles: [], gifts: [], reindeerAnim: [] };
+    if (withHazards) this.populateHazards(chunk);
     return chunk;
   }
 
-  populateBuildings(group, side, startX) {
-    let zCursor = -CHUNK_LENGTH * 0.5;
-    while (zCursor < CHUNK_LENGTH * 0.5 - 1.5) {
-      const depth = 4.2 + Math.random() * 3.4;
-      if (zCursor + depth > CHUNK_LENGTH * 0.5) break;
+  buildSnowPine(x, y, z) {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
 
-      const width = 3.8 + Math.random() * 2.2;
-      const height = 5.2 + Math.random() * 9.5;
-      const bMat = this.buildingMats[Math.floor(Math.random() * this.buildingMats.length)];
-      const rMat = this.roofMats[Math.floor(Math.random() * this.roofMats.length)];
+    const trunk = new THREE.Mesh(this.geos.box, this.mats.trunk);
+    trunk.scale.set(0.3, 0.85, 0.3);
+    trunk.position.y = 0.42;
+    g.add(trunk);
 
-      const bx = side * (startX + width * 0.5);
-      const bz = zCursor + depth * 0.5;
+    const lower = new THREE.Mesh(this.geos.pineCone, this.mats.pine);
+    lower.position.y = 1.45;
+    lower.scale.set(1.05, 0.9, 1.05);
+    const upper = new THREE.Mesh(this.geos.pineCone, this.mats.pine);
+    upper.position.y = 2.35;
+    upper.scale.set(0.75, 0.72, 0.75);
+    const snowCap = new THREE.Mesh(this.geos.pineCone, this.mats.pineSnow);
+    snowCap.position.y = 2.82;
+    snowCap.scale.set(0.42, 0.35, 0.42);
+    g.add(lower, upper, snowCap);
 
-      const body = new THREE.Mesh(this.geos.box, bMat);
-      body.scale.set(width, height, depth - 0.35);
-      body.position.set(bx, height * 0.5 - 0.1, bz);
-      group.add(body);
+    // Tiny festive baubles
+    const b1 = new THREE.Mesh(this.geos.bauble, this.mats.baubleRed);
+    b1.position.set(0.55, 1.25, 0.45);
+    const b2 = new THREE.Mesh(this.geos.bauble, this.mats.baubleGold);
+    b2.position.set(-0.42, 1.88, -0.32);
+    g.add(b1, b2);
 
-      // Roof cap / parapet
-      const roof = new THREE.Mesh(this.geos.box, rMat);
-      roof.scale.set(width + 0.2, 0.35, depth - 0.15);
-      roof.position.set(bx, height + 0.05, bz);
-      group.add(roof);
-
-      // Simple sunlit awning on ground floor facing the street
-      if (Math.random() > 0.35) {
-        const awMat = this.awningMats[Math.floor(Math.random() * this.awningMats.length)];
-        const awning = new THREE.Mesh(this.geos.box, awMat);
-        awning.scale.set(0.9, 0.18, depth * 0.6);
-        awning.position.set(bx - side * (width * 0.5 + 0.35), 2.35, bz);
-        awning.rotation.z = side * 0.25;
-        group.add(awning);
-      }
-
-      // Low-poly window strips facing the street (very cheap draw geometry)
-      const floors = Math.min(4, Math.floor((height - 2.6) / 2.2));
-      for (let f = 0; f < floors; f++) {
-        const wy = 3.4 + f * 2.15;
-        const winMat = Math.random() > 0.4 ? this.mats.windowLit : this.mats.windowDark;
-        const win = new THREE.Mesh(this.geos.box, winMat);
-        win.scale.set(0.08, 0.82, depth * 0.62);
-        win.position.set(bx - side * (width * 0.5 + 0.03), wy, bz);
-        group.add(win);
-      }
-
-      zCursor += depth + 0.4;
-    }
+    return g;
   }
 
-  clearChunkHazards(chunk) {
+  buildCottage(side, x, z) {
+    const g = new THREE.Group();
+    g.position.set(x, 0.18, z);
+
+    const w = 2.5 + Math.random() * 0.6;
+    const h = 2.4 + Math.random() * 1.4;
+    const d = 3.6 + Math.random() * 1.4;
+
+    const wallMat = this.cottageMats[Math.floor(Math.random() * this.cottageMats.length)];
+    const body = new THREE.Mesh(this.geos.box, wallMat);
+    body.scale.set(w, h, d);
+    body.position.y = h * 0.5;
+    g.add(body);
+
+    // Pitched snowy roof
+    const roof = new THREE.Mesh(this.geos.roofCone, this.mats.roofSnow);
+    roof.scale.set(w * 0.88, 1.65, d * 0.82);
+    roof.position.y = h + 0.76;
+    g.add(roof);
+
+    // Cozy warm glowing window facing the street
+    const win = new THREE.Mesh(this.geos.box, this.mats.windowGlow);
+    win.scale.set(0.08, 0.68, d * 0.42);
+    win.position.set(-side * (w * 0.5 + 0.03), h * 0.56, 0);
+    g.add(win);
+
+    // Door
+    const door = new THREE.Mesh(this.geos.box, this.mats.door);
+    door.scale.set(0.08, 0.92, 0.6);
+    door.position.set(-side * (w * 0.5 + 0.03), 0.48, d * 0.28);
+    g.add(door);
+
+    return g;
+  }
+
+  buildReindeer() {
+    const g = new THREE.Group();
+
+    // Body
+    const body = new THREE.Mesh(this.geos.box, this.mats.reindeerBody);
+    body.scale.set(0.7, 0.62, 1.25);
+    body.position.y = 0.82;
+    g.add(body);
+
+    // Belly highlight
+    const chest = new THREE.Mesh(this.geos.box, this.mats.reindeerLight);
+    chest.scale.set(0.56, 0.42, 0.36);
+    chest.position.set(0, 0.82, 0.52);
+    g.add(chest);
+
+    // Neck & head
+    const neck = new THREE.Mesh(this.geos.box, this.mats.reindeerBody);
+    neck.scale.set(0.38, 0.58, 0.38);
+    neck.position.set(0, 1.26, 0.48);
+    neck.rotation.x = 0.25;
+    const head = new THREE.Mesh(this.geos.box, this.mats.reindeerBody);
+    head.scale.set(0.42, 0.38, 0.62);
+    head.position.set(0, 1.54, 0.68);
+    g.add(neck, head);
+
+    // Glowing Rudolph nose!
+    const nose = new THREE.Mesh(this.geos.nose, this.mats.rudolphNose);
+    nose.position.set(0, 1.54, 1.04);
+    g.add(nose);
+
+    // Branched antlers
+    for (const side of [-1, 1]) {
+      const main = new THREE.Mesh(this.geos.box, this.mats.antler);
+      main.scale.set(0.08, 0.52, 0.08);
+      main.position.set(side * 0.22, 1.9, 0.52);
+      main.rotation.z = -side * 0.35;
+      const prong = new THREE.Mesh(this.geos.box, this.mats.antler);
+      prong.scale.set(0.07, 0.28, 0.07);
+      prong.position.set(side * 0.36, 1.98, 0.58);
+      prong.rotation.z = -side * 0.9;
+      g.add(main, prong);
+    }
+
+    // Four legs
+    const legs = [];
+    for (const [lx, lz] of [[-0.22, 0.42], [0.22, 0.42], [-0.22, -0.42], [0.22, -0.42]]) {
+      const leg = new THREE.Mesh(this.geos.box, this.mats.reindeerBody);
+      leg.scale.set(0.16, 0.56, 0.16);
+      leg.position.set(lx, 0.32, lz);
+      g.add(leg);
+      legs.push(leg);
+    }
+    g.userData.legs = legs;
+
+    return g;
+  }
+
+  buildCandyBarrier() {
+    const g = new THREE.Group();
+    const bar = new THREE.Mesh(this.geos.box, this.mats.candyRed);
+    bar.scale.set(1.9, 0.34, 0.18);
+    bar.position.y = 0.84;
+    const stripe = new THREE.Mesh(this.geos.box, this.mats.candyWhite);
+    stripe.scale.set(0.68, 0.36, 0.2);
+    stripe.position.y = 0.84;
+    const legL = new THREE.Mesh(this.geos.box, this.mats.candyWhite);
+    legL.scale.set(0.15, 0.9, 0.15);
+    legL.position.set(-0.78, 0.45, 0);
+    const legR = new THREE.Mesh(this.geos.box, this.mats.candyWhite);
+    legR.scale.set(0.15, 0.9, 0.15);
+    legR.position.set(0.78, 0.45, 0);
+    g.add(bar, stripe, legL, legR);
+    return g;
+  }
+
+  buildSleigh() {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(this.geos.box, this.mats.sleighRed);
+    body.scale.set(1.95, 1.3, 3.3);
+    body.position.y = 0.98;
+    const trim = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
+    trim.scale.set(2.02, 0.18, 3.36);
+    trim.position.y = 1.56;
+
+    // Gold runners
+    for (const sx of [-0.72, 0.72]) {
+      const runner = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
+      runner.scale.set(0.14, 0.14, 3.7);
+      runner.position.set(sx, 0.14, 0);
+      g.add(runner);
+    }
+    // Toy stack in back of sleigh
+    const gift = new THREE.Mesh(this.geos.box, this.giftBoxMats[1]);
+    gift.scale.set(0.95, 0.95, 0.95);
+    gift.position.set(0, 2.02, -0.45);
+    g.add(body, trim, gift);
+    return g;
+  }
+
+  buildGift() {
+    const idx = Math.floor(Math.random() * this.giftBoxMats.length);
+    const g = new THREE.Group();
+    const box = new THREE.Mesh(this.geos.box, this.giftBoxMats[idx]);
+    box.scale.set(0.76, 0.76, 0.76);
+    const r1 = new THREE.Mesh(this.geos.box, this.giftRibbonMats[idx]);
+    r1.scale.set(0.8, 0.78, 0.16);
+    const r2 = new THREE.Mesh(this.geos.box, this.giftRibbonMats[idx]);
+    r2.scale.set(0.16, 0.78, 0.8);
+    const bow = new THREE.Mesh(this.geos.box, this.giftRibbonMats[idx]);
+    bow.scale.set(0.38, 0.16, 0.22);
+    bow.position.y = 0.44;
+    g.add(box, r1, r2, bow);
+    return g;
+  }
+
+  clearHazards(chunk) {
     while (chunk.dynamicItems.children.length > 0) {
       chunk.dynamicItems.remove(chunk.dynamicItems.children[0]);
     }
     chunk.obstacles = [];
-    chunk.coins = [];
+    chunk.gifts = [];
+    chunk.reindeerAnim = [];
   }
 
-  populateChunkHazards(chunk) {
-    this.clearChunkHazards(chunk);
+  populateHazards(chunk) {
+    this.clearHazards(chunk);
+    const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
+    const count = Math.random() < 0.4 ? 2 : 1;
+    const obsLanes = lanes.slice(0, count);
+    const safeLane = lanes[2];
 
-    // Choose 1 or 2 lanes to place obstacles (never block all 3 lanes!)
-    const lanes = [0, 1, 2];
-    const shuffle = lanes.sort(() => Math.random() - 0.5);
-    const numObstacles = Math.random() < 0.42 ? 2 : 1;
-    const chosenObstacleLanes = shuffle.slice(0, numObstacles);
-    const safeLane = shuffle[2];
-
-    for (const laneIdx of chosenObstacleLanes) {
+    for (const laneIdx of obsLanes) {
       const x = LANE_X[laneIdx];
-      const zLocal = (Math.random() - 0.5) * 3.0;
+      const zLocal = (Math.random() - 0.5) * 2.2;
       const roll = Math.random();
 
-      if (roll < 0.46) {
-        // Low red/white barrier (JUMP OVER!)
-        const barrier = this.buildBarrier();
-        barrier.position.set(x, 0, zLocal);
-        chunk.dynamicItems.add(barrier);
+      if (roll < 0.36) {
+        // Reindeer obstacle (jump over or dodge!)
+        const deer = this.buildReindeer();
+        deer.position.set(x, 0, zLocal);
+        deer.scale.setScalar(0.82);
+        chunk.dynamicItems.add(deer);
+        chunk.reindeerAnim.push(deer);
         chunk.obstacles.push({
-          mesh: barrier,
-          type: 'barrier',
-          lane: laneIdx - 1,
+          type: 'reindeer',
           x,
           zLocal,
-          halfW: 0.92,
-          halfD: 0.34,
+          halfW: 0.7,
+          halfD: 0.75,
           height: 1.05,
           jumpable: true,
           hit: false
         });
-
-        // Coin arc inviting the player to jump over it!
-        this.spawnCoinArc(chunk, x, zLocal);
-      } else if (roll < 0.76) {
-        // Cluster of low orange cones (JUMP OVER!)
-        const cones = this.buildCones();
-        cones.position.set(x, 0, zLocal);
-        chunk.dynamicItems.add(cones);
+        this.spawnGiftArc(chunk, x, zLocal);
+      } else if (roll < 0.72) {
+        // Candy-cane barrier (jump over!)
+        const bar = this.buildCandyBarrier();
+        bar.position.set(x, 0, zLocal);
+        chunk.dynamicItems.add(bar);
         chunk.obstacles.push({
-          mesh: cones,
-          type: 'cones',
-          lane: laneIdx - 1,
+          type: 'barrier',
           x,
           zLocal,
-          halfW: 0.8,
-          halfD: 0.36,
-          height: 0.82,
+          halfW: 0.9,
+          halfD: 0.32,
+          height: 0.98,
           jumpable: true,
           hit: false
         });
-        this.spawnCoinArc(chunk, x, zLocal);
+        this.spawnGiftArc(chunk, x, zLocal);
       } else {
-        // Tall city tram blocking the lane (must dodge to another lane)
-        const tram = this.buildTram();
-        tram.position.set(x, 0, zLocal);
-        chunk.dynamicItems.add(tram);
+        // Tall festive sleigh (switch lanes around!)
+        const sleigh = this.buildSleigh();
+        sleigh.position.set(x, 0, zLocal);
+        chunk.dynamicItems.add(sleigh);
         chunk.obstacles.push({
-          mesh: tram,
-          type: 'tram',
-          lane: laneIdx - 1,
+          type: 'sleigh',
           x,
           zLocal,
-          halfW: 0.98,
-          halfD: 2.35,
-          height: 2.95,
+          halfW: 0.95,
+          halfD: 1.65,
+          height: 2.6,
           jumpable: false,
           hit: false
         });
       }
     }
 
-    // Coin line along the safe lane
-    if (Math.random() < 0.82) {
+    // Gift trail in the safe lane
+    if (Math.random() < 0.88) {
       const x = LANE_X[safeLane];
-      for (let i = -2; i <= 2; i++) {
-        this.spawnCoin(chunk, x, 0.88, i * 1.65);
+      for (let i = -2; i <= 1; i++) {
+        this.spawnGift(chunk, x, 0.86, i * 2.1);
       }
     }
   }
 
-  buildBarrier() {
-    const g = new THREE.Group();
-    const railTop = new THREE.Mesh(this.geos.box, this.mats.barrierRed);
-    railTop.scale.set(1.9, 0.36, 0.16);
-    railTop.position.y = 0.88;
-    const stripeCenter = new THREE.Mesh(this.geos.box, this.mats.barrierWhite);
-    stripeCenter.scale.set(0.75, 0.38, 0.18);
-    stripeCenter.position.y = 0.88;
-
-    const legGeo = this.geos.box;
-    const legL = new THREE.Mesh(legGeo, this.mats.metalLeg);
-    legL.scale.set(0.14, 0.95, 0.14);
-    legL.position.set(-0.78, 0.45, 0);
-    const legR = new THREE.Mesh(legGeo, this.mats.metalLeg);
-    legR.scale.set(0.14, 0.95, 0.14);
-    legR.position.set(0.78, 0.45, 0);
-
-    g.add(railTop, stripeCenter, legL, legR);
-    return g;
-  }
-
-  buildCones() {
-    const g = new THREE.Group();
-    for (const cx of [-0.55, 0, 0.55]) {
-      const base = new THREE.Mesh(this.geos.box, this.mats.metalLeg);
-      base.scale.set(0.46, 0.08, 0.46);
-      base.position.set(cx, 0.04, 0);
-      const cone = new THREE.Mesh(this.geos.cone, this.mats.coneOrange);
-      cone.position.set(cx, 0.43, 0);
-      g.add(base, cone);
-    }
-    return g;
-  }
-
-  buildTram() {
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(this.geos.box, this.mats.tramBody);
-    body.scale.set(1.98, 2.75, 4.7);
-    body.position.y = 1.48;
-
-    const stripe = new THREE.Mesh(this.geos.box, this.mats.tramStripe);
-    stripe.scale.set(2.02, 0.28, 4.74);
-    stripe.position.y = 1.05;
-
-    const windshield = new THREE.Mesh(this.geos.box, this.mats.tramGlass);
-    windshield.scale.set(1.64, 0.9, 4.76);
-    windshield.position.y = 2.02;
-
-    const headlightL = new THREE.Mesh(this.geos.box, this.mats.lampBulb);
-    headlightL.scale.set(0.32, 0.24, 0.12);
-    headlightL.position.set(-0.62, 0.65, 2.36);
-    const headlightR = new THREE.Mesh(this.geos.box, this.mats.lampBulb);
-    headlightR.scale.set(0.32, 0.24, 0.12);
-    headlightR.position.set(0.62, 0.65, 2.36);
-
-    g.add(body, stripe, windshield, headlightL, headlightR);
-    return g;
-  }
-
-  spawnCoin(chunk, x, y, zLocal) {
-    const mesh = new THREE.Mesh(this.geos.coin, this.mats.coin);
+  spawnGift(chunk, x, y, zLocal) {
+    const mesh = this.buildGift();
     mesh.position.set(x, y, zLocal);
     chunk.dynamicItems.add(mesh);
-    chunk.coins.push({ mesh, x, y, zLocal, collected: false });
+    chunk.gifts.push({ mesh, x, y, zLocal, collected: false });
   }
 
-  spawnCoinArc(chunk, x, centerZ) {
-    const offsets = [-2.2, -1.1, 0, 1.1, 2.2];
-    const heights = [0.95, 1.72, 2.15, 1.72, 0.95];
+  spawnGiftArc(chunk, x, centerZ) {
+    const offsets = [-2.0, 0, 2.0];
+    const heights = [1.05, 2.25, 1.05];
     for (let i = 0; i < offsets.length; i++) {
-      this.spawnCoin(chunk, x, heights[i], centerZ + offsets[i]);
+      this.spawnGift(chunk, x, heights[i], centerZ + offsets[i]);
     }
+  }
+
+  setTargetNormX(normX) {
+    // Directly glue runner lateral position to hand position (-1 .. +1)
+    this.runnerState.targetX = THREE.MathUtils.clamp(normX, -1, 1) * LANE_WIDTH;
+    this.runnerState.lane =
+      normX < -0.35 ? -1 : normX > 0.35 ? 1 : 0;
   }
 
   setRunnerLane(lane) {
     this.runnerState.lane = Math.max(-1, Math.min(1, lane));
+    this.runnerState.targetX = this.runnerState.lane * LANE_WIDTH;
   }
 
   triggerJump() {
@@ -588,36 +838,46 @@ export class LowPolyRunnerWorld {
     this.runnerState.grounded = false;
     this.runnerState.vy = 13.8;
     this.runnerState.squash = 1.24;
-    this.spawnBurst(this.runnerState.x, 0.2, 0, 0xf1ede4, 5);
+    this.spawnBurst(this.runnerState.x, 0.2, 0, 0xffffff, 6);
     return true;
   }
 
-  update(dt, speed, playing, onCoin, onCrash) {
-    // Advance chunks toward the player (+Z)
+  update(dt, speed, playing, onGift, onCrash) {
+    // Gently drift falling snowflakes
+    const pos = this.snowSystem.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      let y = pos.getY(i) - this.snowSpeeds[i] * dt;
+      let x = pos.getX(i) + Math.sin(performance.now() * 0.001 + i) * dt * 0.45;
+      if (y < 0.1) {
+        y = 10.5;
+        x = (Math.random() - 0.5) * BOARD_WIDTH;
+      }
+      pos.setXY(i, x, y);
+    }
+    pos.needsUpdate = true;
+
+    // Scroll tabletop world chunks
     if (playing && speed > 0) {
       const dz = speed * dt;
       this.distance += dz;
-
       for (const chunk of this.chunks) {
         chunk.group.position.z += dz;
-        if (chunk.group.position.z > CHUNK_LENGTH * 1.15) {
-          // Find furthest chunk back and recycle behind it
+        if (chunk.group.position.z > BOARD_FRONT_Z + CHUNK_LENGTH * 0.65) {
           let minZ = Infinity;
           for (const other of this.chunks) {
             if (other.group.position.z < minZ) minZ = other.group.position.z;
           }
           chunk.group.position.z = minZ - CHUNK_LENGTH;
-          this.populateChunkHazards(chunk);
+          this.populateHazards(chunk);
         }
       }
     }
 
-    // Smooth runner lane steering with slight lean
-    const targetX = LANE_X[this.runnerState.lane + 1];
-    const dx = targetX - this.runnerState.x;
-    this.runnerState.x += dx * Math.min(1, dt * 15);
+    // Smoothly glue Santa runner to hand targetX
+    const dx = this.runnerState.targetX - this.runnerState.x;
+    this.runnerState.x += dx * Math.min(1, dt * 18);
     this.runner.position.x = this.runnerState.x;
-    this.runner.rotation.z = THREE.MathUtils.clamp(-dx * 0.14, -0.24, 0.24);
+    this.runner.rotation.z = THREE.MathUtils.clamp(-dx * 0.16, -0.26, 0.26);
 
     // Jump physics
     const gravity = -34;
@@ -629,7 +889,7 @@ export class LowPolyRunnerWorld {
         this.runnerState.vy = 0;
         this.runnerState.grounded = true;
         this.runnerState.squash = 0.78;
-        this.spawnBurst(this.runnerState.x, 0.12, 0, 0xd5cfc4, 4);
+        this.spawnBurst(this.runnerState.x, 0.14, 0, 0xeef5fc, 5);
       }
     }
 
@@ -638,54 +898,54 @@ export class LowPolyRunnerWorld {
     const inv = 1 / Math.sqrt(Math.max(0.5, this.runnerState.squash));
     this.runner.scale.set(inv, this.runnerState.squash, inv);
 
-    // Ground contact shadow shrinks with jump height
     const shadowScale = Math.max(0.38, 1 - this.runnerState.y * 0.22);
     this.runnerShadow.position.x = this.runnerState.x;
     this.runnerShadow.scale.setScalar(shadowScale);
 
-    // Articulated stride animation tied to running speed
+    // Stride animation
     const { leftArm, rightArm, leftLeg, rightLeg } = this.runner.userData;
-    if (playing && speed > 0.25 && this.runnerState.grounded) {
-      this.runnerState.stridePhase += dt * (4.5 + speed * 0.85);
-      const swing = Math.sin(this.runnerState.stridePhase) * Math.min(1.05, 0.35 + speed * 0.05);
-      leftLeg.rotation.x = swing;
-      rightLeg.rotation.x = -swing;
-      leftArm.rotation.x = -swing * 0.85;
-      rightArm.rotation.x = swing * 0.85;
+    if (playing && this.runnerState.grounded) {
+      this.runnerState.stridePhase += dt * (7 + speed * 0.65);
+      const s = Math.sin(this.runnerState.stridePhase) * 0.85;
+      leftLeg.rotation.x = s;
+      rightLeg.rotation.x = -s;
+      leftArm.rotation.x = -s * 0.8;
+      rightArm.rotation.x = s * 0.8;
       this.runner.position.y += Math.abs(Math.cos(this.runnerState.stridePhase)) * 0.08;
     } else if (!this.runnerState.grounded) {
-      // Dynamic mid-air jump tuck
-      leftLeg.rotation.x = 0.55;
+      leftLeg.rotation.x = 0.52;
       rightLeg.rotation.x = -0.35;
-      leftArm.rotation.x = -0.85;
-      rightArm.rotation.x = -0.85;
+      leftArm.rotation.x = -0.8;
+      rightArm.rotation.x = -0.8;
     } else {
-      // Relaxed idle pose
-      leftLeg.rotation.x *= 0.85;
-      rightLeg.rotation.x *= 0.85;
-      leftArm.rotation.x *= 0.85;
-      rightArm.rotation.x *= 0.85;
+      leftLeg.rotation.x *= 0.82;
+      rightLeg.rotation.x *= 0.82;
+      leftArm.rotation.x *= 0.82;
+      rightArm.rotation.x *= 0.82;
     }
 
-    // Spin coins & check collisions
+    // Animate gifts, reindeer bobbing & collisions
     const rX = this.runnerState.x;
     const rY = this.runnerState.y;
-    const spin = dt * 3.8;
+    const t = performance.now() * 0.005;
 
     for (const chunk of this.chunks) {
       const cz = chunk.group.position.z;
 
-      for (const coin of chunk.coins) {
-        if (coin.collected) continue;
-        coin.mesh.rotation.y += spin;
+      for (const deer of chunk.reindeerAnim) {
+        deer.position.y = Math.abs(Math.sin(t * 1.4 + deer.position.x)) * 0.14;
+      }
 
+      for (const gift of chunk.gifts) {
+        if (gift.collected) continue;
+        gift.mesh.rotation.y += dt * 2.8;
         if (!playing) continue;
-        const wz = cz + coin.zLocal;
-        if (Math.abs(wz) < 0.88 && Math.abs(coin.x - rX) < 0.92 && Math.abs(coin.y - (rY + 0.95)) < 1.2) {
-          coin.collected = true;
-          coin.mesh.visible = false;
-          this.spawnBurst(coin.x, coin.y, wz, 0xffd166, 7);
-          if (onCoin) onCoin();
+        const wz = cz + gift.zLocal;
+        if (Math.abs(wz) < 0.92 && Math.abs(gift.x - rX) < 0.95 && Math.abs(gift.y - (rY + 0.95)) < 1.25) {
+          gift.collected = true;
+          gift.mesh.visible = false;
+          this.spawnBurst(gift.x, gift.y, wz, 0xffd166, 8);
+          if (onGift) onGift();
         }
       }
 
@@ -693,14 +953,12 @@ export class LowPolyRunnerWorld {
       for (const obs of chunk.obstacles) {
         if (obs.hit) continue;
         const wz = cz + obs.zLocal;
-        const hitZ = Math.abs(wz) < obs.halfD + 0.35;
-        const hitX = Math.abs(obs.x - rX) < obs.halfW * 0.78 + 0.25;
+        const hitZ = Math.abs(wz) < obs.halfD + 0.34;
+        const hitX = Math.abs(obs.x - rX) < obs.halfW * 0.78 + 0.22;
         if (hitZ && hitX) {
-          if (obs.jumpable && rY > obs.height * 0.74) {
-            continue; // Cleanly jumped over!
-          }
+          if (obs.jumpable && rY > obs.height * 0.72) continue;
           obs.hit = true;
-          this.spawnBurst(rX, rY + 0.9, 0, 0xe85d4a, 12);
+          this.spawnBurst(rX, rY + 0.9, 0, 0xef4444, 12);
           if (onCrash) onCrash(obs.type);
         }
       }

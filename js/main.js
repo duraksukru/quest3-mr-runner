@@ -1,9 +1,9 @@
 import * as THREE from '../vendor/three.module.js';
-import { LowPolyRunnerWorld } from './world.js';
-import { TwoFingerHandTracker } from './handTracker.js';
+import { ChristmasBoardWorld } from './world.js';
+import { HandLockedTracker } from './handTracker.js';
 import { SoundFX } from './audio.js';
 
-const STORAGE_BEST_KEY = 'parmak_kosusu_mr_best';
+const STORAGE_BEST_KEY = 'santa_tabletop_mr_best';
 
 const state = {
   phase: 'ready', // 'ready' | 'playing' | 'gameover'
@@ -11,20 +11,15 @@ const state = {
   xrSupported: false,
   xrSession: null,
   xrRefSpace: null,
-  mrScaleMode: 'diorama', // 'diorama' | 'immersive'
-  autoRun: false,
 
   score: 0,
-  coins: 0,
+  gifts: 0,
   bestScore: Number(localStorage.getItem(STORAGE_BEST_KEY) || 0),
   speed: 0,
-  targetSpeed: 0,
   maxSpeed: 21,
-  lastStepAlt: 0,
-  simFingerAlt: 0
+  gameOverAtMs: 0
 };
 
-// DOM References
 const dom = {
   container: document.getElementById('canvas-host'),
   overlay: document.getElementById('mr-overlay'),
@@ -36,49 +31,44 @@ const dom = {
   btnStartDemo: document.getElementById('btn-start-demo'),
   btnRestart: document.getElementById('btn-restart'),
   btnCalibrate: document.getElementById('btn-calibrate'),
-  btnScaleMode: document.getElementById('btn-scale-mode'),
-  btnAutoRun: document.getElementById('btn-autorun'),
-  btnMute: document.getElementById('btn-mute'),
+  btnMusic: document.getElementById('btn-music'),
   btnExitXR: document.getElementById('btn-exit-xr'),
 
   xrStatusBadge: document.getElementById('xr-status-badge'),
-  handPill: document.getElementById('hand-pill'),
   handDot: document.getElementById('hand-dot'),
   handText: document.getElementById('hand-text'),
+  liftBar: document.getElementById('lift-bar'),
 
   scoreVal: document.getElementById('score-val'),
-  coinVal: document.getElementById('coin-val'),
+  giftVal: document.getElementById('gift-val'),
   distVal: document.getElementById('dist-val'),
-  speedFill: document.getElementById('speed-fill'),
   bestVal: document.getElementById('best-val'),
-  finalScore: document.getElementById('final-score'),
-  finalCoins: document.getElementById('final-coins'),
-  finalDist: document.getElementById('final-dist'),
-  finalBest: document.getElementById('final-best'),
-  crashReason: document.getElementById('crash-reason'),
-
-  barIndex: document.getElementById('bar-index'),
-  barMiddle: document.getElementById('bar-middle'),
+  speedFill: document.getElementById('speed-fill'),
   laneDots: [
     document.getElementById('lane-dot-0'),
     document.getElementById('lane-dot-1'),
     document.getElementById('lane-dot-2')
   ],
 
-  fingerPad: document.getElementById('finger-pad'),
-  btnFingerLeft: document.getElementById('btn-finger-index'),
-  btnFingerRight: document.getElementById('btn-finger-middle'),
-  btnPadJump: document.getElementById('btn-pad-jump'),
+  finalScore: document.getElementById('final-score'),
+  finalGifts: document.getElementById('final-gifts'),
+  finalDist: document.getElementById('final-dist'),
+  finalBest: document.getElementById('final-best'),
+  crashReason: document.getElementById('crash-reason'),
+
+  touchPad: document.getElementById('touch-pad'),
   btnLaneLeft: document.getElementById('btn-lane-left'),
+  btnJump: document.getElementById('btn-jump'),
   btnLaneRight: document.getElementById('btn-lane-right')
 };
 
-// Three.js Renderer (alpha: true is required for Quest 3 AR passthrough!)
+// Renderer with localClippingEnabled for crisp tabletop board-game edges
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
   alpha: true,
   powerPreference: 'high-performance'
 });
+renderer.localClippingEnabled = true;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x000000, 0);
@@ -87,81 +77,50 @@ dom.container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 
-// Bright crisp atmospheric daylight lighting (low GPU cost, looks vivid on Quest 3)
-const hemiLight = new THREE.HemisphereLight(0xf0f7ff, 0x7c7468, 1.05);
+// Crisp winter twilight/morning lighting
+const hemiLight = new THREE.HemisphereLight(0xeef6ff, 0x7c8ea0, 1.15);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.15);
-sunLight.position.set(12, 24, 14);
+const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.1);
+sunLight.position.set(10, 22, 12);
 scene.add(sunLight);
 
-const fillLight = new THREE.DirectionalLight(0x9bd3ff, 0.35);
-fillLight.position.set(-10, 8, -8);
+const fillLight = new THREE.DirectionalLight(0x9bd3ff, 0.45);
+fillLight.position.set(-10, 8, -12);
 scene.add(fillLight);
 
-// Camera for desktop/non-XR preview
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.05, 160);
-camera.position.set(0, 4.6, 8.2);
-camera.lookAt(0, 1.4, -10);
+// Camera framing the compact tabletop board game nicely in desktop preview
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.05, 120);
+camera.position.set(0, 13.5, 18.5);
+camera.lookAt(0, 1.0, -9.5);
 
-// World & Systems
-const world = new LowPolyRunnerWorld(scene);
+const world = new ChristmasBoardWorld(scene);
 world.applyPlacement('preview');
 
 const sound = new SoundFX();
 
-const handTracker = new TwoFingerHandTracker(scene, {
-  onStep: (strength, fingerIdx) => {
-    if (state.phase === 'playing') {
-      registerStep(strength, fingerIdx);
-    } else if (state.phase === 'ready' && state.xrActive) {
-      // Starting to walk with two fingers can auto-start the run!
-      startGame();
-      registerStep(strength, fingerIdx);
-    }
-  },
+const handTracker = new HandLockedTracker(scene, {
   onJump: () => {
     if (state.phase === 'playing') {
       performJump();
     }
   },
-  onLane: (lane) => {
-    if (state.phase !== 'gameover') {
-      setLane(lane);
+  onLiftRestart: () => {
+    if (state.phase === 'gameover' && performance.now() - state.gameOverAtMs > 850) {
+      sound.playButton();
+      startGame();
     }
   }
 });
 
-// Subtle sky backdrop only for desktop preview (hidden in XR passthrough!)
-scene.fog = new THREE.Fog(0xdcebf7, 28, 108);
+// Light winter backdrop for desktop preview only
 document.body.classList.add('preview-mode');
 
-// --- Actions ---
-function registerStep(strength = 1.0, fingerIdx = 0) {
-  state.lastStepAlt = fingerIdx;
-  const boost = 5.4 * strength;
-  state.targetSpeed = Math.min(state.maxSpeed, Math.max(state.targetSpeed + boost, 9.5));
-  state.speed = Math.min(state.maxSpeed, state.speed + boost * 0.55);
-  sound.playStep(fingerIdx);
-}
-
+// --- Game Actions ---
 function performJump() {
   if (world.triggerJump()) {
     sound.playJump();
   }
-}
-
-function setLane(lane) {
-  const clamped = Math.max(-1, Math.min(1, lane));
-  if (clamped !== world.runnerState.lane) {
-    world.setRunnerLane(clamped);
-    sound.playLaneSwitch();
-    updateLaneDots(clamped);
-  }
-}
-
-function shiftLane(delta) {
-  setLane(world.runnerState.lane + delta);
 }
 
 function updateLaneDots(lane) {
@@ -172,19 +131,19 @@ function updateLaneDots(lane) {
 
 function startGame() {
   sound.ensureContext();
+  sound.startMusic();
   world.reset();
+
   state.phase = 'playing';
   state.score = 0;
-  state.coins = 0;
-  state.speed = state.autoRun ? 13.5 : 8.5;
-  state.targetSpeed = state.autoRun ? 15.5 : 9.0;
-  handTracker.currentLane = 0;
+  state.gifts = 0;
+  state.speed = 11.2;
 
   dom.startScreen.classList.add('hidden');
   dom.gameOverScreen.classList.add('hidden');
   dom.hud.classList.remove('hidden');
   if (!state.xrActive) {
-    dom.fingerPad.classList.remove('hidden');
+    dom.touchPad.classList.remove('hidden');
   }
   updateLaneDots(0);
   updateHUD();
@@ -194,7 +153,7 @@ function endGame(obsType) {
   if (state.phase === 'gameover') return;
   state.phase = 'gameover';
   state.speed = 0;
-  state.targetSpeed = 0;
+  state.gameOverAtMs = performance.now();
   sound.playCrash();
 
   const totalScore = Math.floor(state.score);
@@ -203,47 +162,59 @@ function endGame(obsType) {
     localStorage.setItem(STORAGE_BEST_KEY, String(state.bestScore));
   }
 
-  dom.finalScore.textContent = totalScore.toLocaleString('tr-TR');
-  dom.finalCoins.textContent = state.coins.toLocaleString('tr-TR');
-  dom.finalDist.textContent = `${Math.floor(world.distance)} m`;
-  dom.finalBest.textContent = state.bestScore.toLocaleString('tr-TR');
-  dom.bestVal.textContent = state.bestScore.toLocaleString('tr-TR');
-  dom.crashReason.textContent =
-    obsType === 'tram'
-      ? 'Tramvaya çarptın! Şerit değiştirmeyi dene.'
-      : 'Engele takıldın! İki parmağını kaldırıp zıpla.';
+  // Always show the 3D in-world Game Over board right above the tabletop diorama in MR!
+  world.setGameOverVisible(true, totalScore, state.gifts, state.bestScore);
 
-  dom.gameOverScreen.classList.remove('hidden');
+  // Also update HTML overlay (visible in desktop preview & as backup in XR)
+  dom.finalScore.textContent = totalScore.toLocaleString('en-US');
+  dom.finalGifts.textContent = state.gifts.toLocaleString('en-US');
+  dom.finalDist.textContent = `${Math.floor(world.distance)} m`;
+  dom.finalBest.textContent = state.bestScore.toLocaleString('en-US');
+  dom.bestVal.textContent = state.bestScore.toLocaleString('en-US');
+  dom.crashReason.textContent =
+    obsType === 'sleigh'
+      ? 'Hit a sleigh! Move your hand left or right to dodge.'
+      : obsType === 'reindeer'
+      ? 'Bumped a reindeer! Lift your hand up to jump over.'
+      : 'Hit a barrier! Lift your hand up to jump.';
+
+  if (!state.xrActive) {
+    dom.gameOverScreen.classList.remove('hidden');
+  } else {
+    // In Quest 3 MR, keep DOM overlay uncluttered and also offer a small restart chip
+    dom.gameOverScreen.classList.remove('hidden');
+  }
 }
 
 function updateHUD() {
-  dom.scoreVal.textContent = Math.floor(state.score).toLocaleString('tr-TR');
-  dom.coinVal.textContent = String(state.coins);
+  dom.scoreVal.textContent = Math.floor(state.score).toLocaleString('en-US');
+  dom.giftVal.textContent = String(state.gifts);
   dom.distVal.textContent = `${Math.floor(world.distance)} m`;
-  dom.bestVal.textContent = state.bestScore.toLocaleString('tr-TR');
+  dom.bestVal.textContent = state.bestScore.toLocaleString('en-US');
+
   const pct = Math.min(100, Math.max(0, (state.speed / state.maxSpeed) * 100));
   dom.speedFill.style.width = `${pct.toFixed(1)}%`;
 
   if (state.xrActive) {
     if (handTracker.handDetected) {
-      const label = handTracker.handedness === 'right' ? 'Sağ el' : 'Sol el';
+      const side = handTracker.handedness === 'right' ? 'Right' : 'Left';
       dom.handText.textContent = handTracker.calibrated
-        ? `${label} hazır · İki parmakla yürü`
-        : `${label} kalibre ediliyor...`;
+        ? `${side} hand locked · Move L/R · Lift to jump`
+        : `Calibrating ${side.toLowerCase()} hand...`;
       dom.handDot.className = handTracker.calibrated ? 'dot ready' : 'dot warn';
     } else {
-      dom.handText.textContent = 'Sağ elini masaya getir';
+      dom.handText.textContent = 'Hold your right hand above the table';
       dom.handDot.className = 'dot idle';
     }
-
-    const idxH = THREE.MathUtils.clamp((handTracker.indexRelY + 0.02) / 0.08, 0.08, 1);
-    const midH = THREE.MathUtils.clamp((handTracker.middleRelY + 0.02) / 0.08, 0.08, 1);
-    dom.barIndex.style.height = `${Math.round(idxH * 100)}%`;
-    dom.barMiddle.style.height = `${Math.round(midH * 100)}%`;
+    const liftPct = THREE.MathUtils.clamp((handTracker.relY + 0.015) / 0.08, 0.08, 1);
+    dom.liftBar.style.height = `${Math.round(liftPct * 100)}%`;
   } else {
-    dom.handText.textContent = state.autoRun ? 'Otomatik koşu aktif' : 'Masaüstü önizleme';
+    dom.handText.textContent = 'Desktop preview · Auto-run ON';
     dom.handDot.className = 'dot preview';
+    dom.liftBar.style.height = world.runnerState.grounded ? '20%' : '95%';
   }
+
+  updateLaneDots(world.runnerState.lane);
 }
 
 function applyXRPlacement() {
@@ -251,17 +222,16 @@ function applyXRPlacement() {
     world.applyPlacement('preview');
     return;
   }
-  const deskY = handTracker.calibrated ? handTracker.tableY : 0.75;
-  const centerZ = handTracker.calibrated ? handTracker.centerZ : -0.35;
-  world.applyPlacement(state.mrScaleMode, deskY, centerZ);
-  dom.btnScaleMode.textContent =
-    state.mrScaleMode === 'diorama' ? 'Tam Boy Sokak' : 'Masaüstü Diorama';
+  const deskY = handTracker.calibrated ? handTracker.tableY : 0.72;
+  const centerX = handTracker.calibrated ? handTracker.centerX : 0;
+  const centerZ = handTracker.calibrated ? handTracker.centerZ : -0.34;
+  world.applyPlacement('tabletop', deskY, centerX, centerZ);
 }
 
-// --- WebXR Session Handling ---
+// --- WebXR Session ---
 async function checkXRSupport() {
   if (!navigator.xr) {
-    dom.xrStatusBadge.textContent = 'WebXR tarayıcıda yok · Masaüstü önizleme hazır';
+    dom.xrStatusBadge.textContent = 'WebXR unavailable · Desktop preview ready';
     dom.btnStartXR.classList.add('hidden');
     return;
   }
@@ -272,11 +242,11 @@ async function checkXRSupport() {
   }
 
   if (state.xrSupported) {
-    dom.xrStatusBadge.textContent = 'Meta Quest 3 MR & El Takibi Destekleniyor';
+    dom.xrStatusBadge.textContent = 'Meta Quest 3 MR & Hand Tracking Ready';
     dom.xrStatusBadge.classList.add('supported');
     dom.btnStartXR.classList.remove('hidden');
   } else {
-    dom.xrStatusBadge.textContent = 'Önizleme modu · Quest 3 Browser ile MR açılır';
+    dom.xrStatusBadge.textContent = 'Preview mode · Open in Quest 3 Browser for MR';
     dom.btnStartXR.classList.add('hidden');
   }
 }
@@ -286,7 +256,7 @@ async function startXRSession() {
   try {
     const session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['local-floor'],
-      optionalFeatures: ['hand-tracking', 'dom-overlay', 'hit-test'],
+      optionalFeatures: ['hand-tracking', 'dom-overlay'],
       domOverlay: { root: dom.overlay }
     });
 
@@ -294,7 +264,6 @@ async function startXRSession() {
     state.xrActive = true;
     document.body.classList.remove('preview-mode');
     document.body.classList.add('xr-active');
-    scene.fog = null; // Clear fog so real room passthrough stays completely sharp
     renderer.setClearColor(0x000000, 0);
 
     await renderer.xr.setSession(session);
@@ -302,8 +271,7 @@ async function startXRSession() {
 
     dom.btnExitXR.classList.remove('hidden');
     dom.btnCalibrate.classList.remove('hidden');
-    dom.btnScaleMode.classList.remove('hidden');
-    dom.fingerPad.classList.add('hidden');
+    dom.touchPad.classList.add('hidden');
 
     handTracker.requestCalibration();
     applyXRPlacement();
@@ -316,135 +284,84 @@ async function startXRSession() {
       handTracker.hideMarkers();
       document.body.classList.remove('xr-active');
       document.body.classList.add('preview-mode');
-      scene.fog = new THREE.Fog(0xdcebf7, 28, 108);
       dom.btnExitXR.classList.add('hidden');
       dom.btnCalibrate.classList.add('hidden');
-      dom.btnScaleMode.classList.add('hidden');
-      camera.position.set(0, 4.6, 8.2);
-      camera.lookAt(0, 1.4, -10);
+      camera.position.set(0, 13.5, 18.5);
+      camera.lookAt(0, 1.0, -9.5);
       world.applyPlacement('preview');
       if (state.phase === 'playing') {
-        dom.fingerPad.classList.remove('hidden');
+        dom.touchPad.classList.remove('hidden');
       }
     });
   } catch (err) {
     console.warn('XR session failed:', err);
-    dom.xrStatusBadge.textContent = 'MR başlatılamadı — Masaüstü modu açılıyor';
+    dom.xrStatusBadge.textContent = 'MR unavailable — starting preview mode';
     startGame();
   }
 }
 
-// --- Event Listeners ---
+// --- Events ---
 dom.btnStartXR.addEventListener('click', startXRSession);
 dom.btnStartDemo.addEventListener('click', startGame);
-dom.btnRestart.addEventListener('click', startGame);
+dom.btnRestart.addEventListener('click', () => {
+  sound.playButton();
+  startGame();
+});
 
 dom.btnCalibrate.addEventListener('click', () => {
+  sound.playButton();
   if (handTracker.calibrateImmediate()) {
     applyXRPlacement();
-    sound.playLaneSwitch();
   } else {
     handTracker.requestCalibration();
   }
 });
 
-dom.btnScaleMode.addEventListener('click', () => {
-  state.mrScaleMode = state.mrScaleMode === 'diorama' ? 'immersive' : 'diorama';
-  applyXRPlacement();
-  sound.playLaneSwitch();
-});
-
-dom.btnAutoRun.addEventListener('click', () => {
-  state.autoRun = !state.autoRun;
-  dom.btnAutoRun.classList.toggle('active', state.autoRun);
-  dom.btnAutoRun.textContent = state.autoRun ? 'Otomatik: Açık' : 'Otomatik Koş';
-  if (state.autoRun && state.phase === 'playing') {
-    state.targetSpeed = Math.max(state.targetSpeed, 14.5);
-  }
-});
-
-dom.btnMute.addEventListener('click', () => {
-  const nextMuted = !sound.muted;
-  sound.setMuted(nextMuted);
-  dom.btnMute.textContent = nextMuted ? 'Ses Kapalı' : 'Ses Açık';
+dom.btnMusic.addEventListener('click', () => {
+  const on = sound.toggleMusic();
+  dom.btnMusic.textContent = on ? 'Music: ON' : 'Music: OFF';
 });
 
 dom.btnExitXR.addEventListener('click', () => {
   if (state.xrSession) state.xrSession.end();
 });
 
-// Virtual 2-finger desktop pad (simulates walking with index & middle finger on table!)
-function pulseFingerBar(barEl) {
-  barEl.style.height = '92%';
-  setTimeout(() => {
-    if (!state.xrActive) barEl.style.height = '24%';
-  }, 140);
-}
-
-dom.btnFingerLeft.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  if (state.phase !== 'playing') return;
-  registerStep(1.05, 0);
-  pulseFingerBar(dom.barIndex);
-});
-
-dom.btnFingerRight.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  if (state.phase !== 'playing') return;
-  registerStep(1.05, 1);
-  pulseFingerBar(dom.barMiddle);
-});
-
-dom.btnPadJump.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  if (state.phase === 'playing') performJump();
-});
-
+// Touch/click desktop controls
 dom.btnLaneLeft.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  if (state.phase !== 'gameover') shiftLane(-1);
+  world.setRunnerLane(world.runnerState.lane - 1);
 });
-
 dom.btnLaneRight.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  if (state.phase !== 'gameover') shiftLane(1);
+  world.setRunnerLane(world.runnerState.lane + 1);
+});
+dom.btnJump.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (state.phase === 'playing') performJump();
+  else startGame();
 });
 
-// Keyboard fallback controls
+// Keyboard controls for preview
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
-    shiftLane(-1);
+    world.setRunnerLane(world.runnerState.lane - 1);
   } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
-    shiftLane(1);
+    world.setRunnerLane(world.runnerState.lane + 1);
   } else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
-    if (state.phase === 'playing') {
-      e.preventDefault();
-      performJump();
-    } else {
-      startGame();
-    }
-  } else if (e.code === 'KeyE') {
-    if (state.phase === 'playing') {
-      registerStep(1.05, 0);
-      pulseFingerBar(dom.barIndex);
-    }
-  } else if (e.code === 'KeyR') {
-    if (state.phase === 'playing') {
-      registerStep(1.05, 1);
-      pulseFingerBar(dom.barMiddle);
-    }
+    e.preventDefault();
+    if (state.phase === 'playing') performJump();
+    else startGame();
   }
 });
 
-// Resize handler
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// Main animation loop (supports both WebXR 72/90Hz frames & desktop preview)
+// Main loop
 let lastTime = performance.now();
 let hudAccum = 0;
 
@@ -452,38 +369,49 @@ renderer.setAnimationLoop((now, frame) => {
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
-  // Update Quest 3 hand tracking when in XR session
+  // Hand tracking inside Quest 3 MR
   if (state.xrActive && frame && state.xrRefSpace && state.xrSession) {
-    handTracker.update(frame, state.xrRefSpace, state.xrSession, dt);
-    if (handTracker.calibrated && world.mode === 'diorama') {
-      // Gently keep diorama aligned to calibrated table height
-      world.root.position.y = THREE.MathUtils.lerp(
-        world.root.position.y,
-        handTracker.tableY + 0.01,
-        Math.min(1, dt * 4)
-      );
+    const wasCalibrated = handTracker.calibrated;
+    handTracker.update(
+      frame,
+      state.xrRefSpace,
+      state.xrSession,
+      dt,
+      state.phase === 'gameover'
+    );
+
+    // Automatically place board once initial calibration locks on
+    if (!wasCalibrated && handTracker.calibrated) {
+      applyXRPlacement();
+    }
+
+    // Glue Santa runner directly to hand left/right position
+    if (state.phase === 'playing' && handTracker.handDetected && handTracker.calibrated) {
+      world.setTargetNormX(handTracker.normX);
+    }
+
+    // Allow poking the 3D PLAY AGAIN button directly with index fingertip!
+    if (
+      state.phase === 'gameover' &&
+      handTracker.handDetected &&
+      performance.now() - state.gameOverAtMs > 700
+    ) {
+      const btnBox = world.getRestartButtonWorldBox();
+      if (btnBox && btnBox.containsPoint(handTracker.tipPos)) {
+        sound.playButton();
+        startGame();
+      }
     }
   }
 
-  // Speed decay & momentum physics (two-finger walking fuels forward motion!)
+  // Smooth auto-run speed progression
   if (state.phase === 'playing') {
-    const cruiseFloor = state.autoRun ? 14.5 + Math.min(6, world.distance * 0.012) : 0;
-    if (state.autoRun) {
-      state.targetSpeed = Math.max(state.targetSpeed, cruiseFloor);
-    } else {
-      // Natural friction so you keep running while walking your fingers on the table
-      state.targetSpeed = Math.max(0, state.targetSpeed - dt * 5.2);
-    }
-
-    const accelRate = state.targetSpeed > state.speed ? 10 : 4.2;
-    state.speed += (state.targetSpeed - state.speed) * Math.min(1, dt * accelRate);
-
-    // Subtle distance score growth
-    state.score += state.speed * dt * 1.6;
+    const targetSpeed = Math.min(state.maxSpeed, 11.2 + world.distance * 0.025);
+    state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 3.5);
+    state.score += state.speed * dt * 1.5;
   } else if (state.phase === 'ready' && !state.xrActive) {
-    // Gentle atmospheric camera sway on the start screen
-    camera.position.x = Math.sin(now * 0.00045) * 1.3;
-    camera.lookAt(0, 1.5, -12);
+    camera.position.x = Math.sin(now * 0.0004) * 1.8;
+    camera.lookAt(0, 1.0, -9.5);
   }
 
   world.update(
@@ -491,24 +419,14 @@ renderer.setAnimationLoop((now, frame) => {
     state.speed,
     state.phase === 'playing',
     () => {
-      state.coins += 1;
-      state.score += 10;
-      sound.playCoin();
+      state.gifts += 1;
+      state.score += 15;
+      sound.playGift();
     },
     (obsType) => {
       endGame(obsType);
     }
   );
-
-  // Subtle camera follow tilt in desktop preview
-  if (!state.xrActive && state.phase === 'playing') {
-    camera.position.x = THREE.MathUtils.lerp(
-      camera.position.x,
-      world.runnerState.x * 0.38,
-      Math.min(1, dt * 5)
-    );
-    camera.lookAt(world.runnerState.x * 0.25, 1.5, -10);
-  }
 
   renderer.render(scene, camera);
 
@@ -519,5 +437,5 @@ renderer.setAnimationLoop((now, frame) => {
   }
 });
 
-dom.bestVal.textContent = state.bestScore.toLocaleString('tr-TR');
+dom.bestVal.textContent = state.bestScore.toLocaleString('en-US');
 checkXRSupport();

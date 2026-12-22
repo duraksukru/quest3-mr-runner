@@ -1,24 +1,22 @@
-# Parmak Koşusu MR (Meta Quest 3)
+# Santa's Tabletop MR (Meta Quest 3)
 
-Meta Quest 3 karma gerçeklik (MR) gözlüğünde **sağ elin iki parmağı (işaret + orta)** ile masada yürür gibi koşabileceğin, **WebXR + Three.js** tabanlı low-poly 3 şeritli koşu oyunu.
+A cozy, snowy Christmas **tabletop mixed reality** runner built with **WebXR + Three.js** for Meta Quest 3.
 
-## Özellikler
-- **İki Parmak Yürüyüş Takibi (`hand-tracking`)**: Sağ elin işaret ve orta parmağını masada dönüşümlü yürütür gibi hareket ettirerek hızlan.
-- **Şerit Değiştirme & Zıplama**: Elini sağa/sola kaydırarak 3 şerit arasında geçiş yap, iki parmağını yukarı kaldırarak engellerin üstünden zıpla.
-- **İki MR Modu**:
-  - *Masaüstü Diorama*: Cadde masanın üzerinde minyatür bir dünya olarak durur.
-  - *Tam Boy Sokak*: Binalar sağında ve solunda yükselirken sağ elin passthrough içinde görünmeye devam eder.
-- **Performans Odaklı Low-Poly Şehir**: Ortak materyaller, düz gölgeleme ve geri dönüştürülen (pooled) yol parçaları.
-- **Masaüstü Önizleme**: Quest 3 olmadan da `E` / `R` tuşları (veya sağ alttaki sanal ped), `←` / `→` ve `Boşluk` ile test edilebilir.
+## Features
+- **Board-Game Scale**: Plays like a living miniature wooden board game sitting right on your table with falling snow and clipping edges.
+- **Hand-Locked Controls**: Santa runs automatically—move your hand left/right to steer smoothly across the 3 lanes and lift your hand up to jump.
+- **Reliable MR Game Over & Restart**: Shows a crisp **3D floating Game Over board** right above the tabletop diorama. Poke the **PLAY AGAIN** button, pinch, or raise your hand to restart instantly.
+- **Snowy Holiday World**: Snow-capped low-poly cottages, decorated pine trees, reindeer with glowing red noses, candy-cane barriers, Santa's sleigh, and collectible wrapped gifts.
+- **Background Music**: Built-in Web Audio **Jingle Bells** music-box loop with `Music: ON / OFF` toggle.
 
-## Meta Quest 3'te Çalıştırma
-1. Bu depoda **Settings → Pages** bölümünden **Branch: `main` / `(root)`** seçerek GitHub Pages'i aç.
-2. Oluşan **`https://<kullanici>.github.io/quest3-mr-runner/`** linkini **Meta Quest Browser** içinde aç.
-3. Gözlükte `Ayarlar → Hareket Takibi → El ve Gövde Takibi` açık olsun.
-4. **"Karma Gerçekliği Başlat (Quest 3)"** butonuna basıp izinleri onayla ve sağ elini masaya koy.
+## Play on Meta Quest 3
+Open the live HTTPS page in **Meta Quest Browser**:
+- `https://duraksukru.github.io/quest3-mr-runner/`
 
-## Yerel Çalıştırma
+Make sure **Hand Tracking** is enabled in Quest settings (`Settings → Movement Tracking → Hand and Body Tracking`), then tap **Play in MR (Quest 3)**.
+
+## Local Preview
 ```bash
 python3 -m http.server 8080
 ```
-Tarayıcıda `http://localhost:8080` adresini aç.
+Use `←` / `→` (or `A` / `D`) to steer and `Space` / `↑` to jump.
