@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=8';
+import * as THREE from '../vendor/three.module.js?v=9';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -100,6 +100,13 @@ export class ChristmasBoardWorld {
     this.snowSystem = this.buildFallingSnow();
     this.root.add(this.snowSystem);
 
+    // Aurora Borealis (Northern Lights) curtains in the distance
+    this.aurora = this.buildAurora();
+    this.root.add(this.aurora);
+
+    // Active sky-lightning strikes for Ice Spell
+    this.lightningBolts = [];
+
     // World chunks, pools, and runner
     this.chunks = [];
     this.particlePool = [];
@@ -134,9 +141,96 @@ export class ChristmasBoardWorld {
     this.root.add(this.gameOverBoard);
 
     this.distance = 0;
+    this.currentScore = 0;
     this.mode = 'preview';
     this.initChunks();
     this.initParticlePool();
+  }
+
+  buildAurora() {
+    const g = new THREE.Group();
+    const colors = [0x2dd4bf, 0x38bdf8, 0xa78bfa];
+    this.auroraMats = [];
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i],
+        transparent: true,
+        opacity: 0.08,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      this.auroraMats.push(mat);
+      const ribbon = new THREE.Mesh(
+        new THREE.PlaneGeometry(34 + i * 6, 6.2, 12, 1),
+        mat
+      );
+      ribbon.position.set((i - 1) * 4.5, 9.8 + i * 1.4, BOARD_BACK_Z - 2 - i * 3);
+      ribbon.rotation.y = (i - 1) * 0.14;
+      g.add(ribbon);
+    }
+    return g;
+  }
+
+  spawnLightningStrike(targetX, targetZ) {
+    const g = new THREE.Group();
+    const boltMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 1
+    });
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65
+    });
+
+    // Jagged multi-segment lightning bolt dropping from the sky onto the target spot
+    let cx = targetX;
+    let cy = 14.5;
+    let cz = targetZ;
+    const segments = 6;
+    const stepY = cy / segments;
+
+    for (let i = 0; i < segments; i++) {
+      const nextX = i === segments - 1 ? targetX : targetX + (Math.random() - 0.5) * 1.9;
+      const nextY = cy - stepY;
+      const nextZ = i === segments - 1 ? targetZ : targetZ + (Math.random() - 0.5) * 1.2;
+
+      const start = new THREE.Vector3(cx, cy, cz);
+      const end = new THREE.Vector3(nextX, nextY, nextZ);
+      const dir = new THREE.Vector3().subVectors(end, start);
+      const len = dir.length();
+
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, len, 5), boltMat);
+      seg.position.copy(start).addScaledVector(dir, 0.5);
+      seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      g.add(seg);
+
+      const halo = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, len, 5), glowMat);
+      halo.position.copy(seg.position);
+      halo.quaternion.copy(seg.quaternion);
+      g.add(halo);
+
+      cx = nextX;
+      cy = nextY;
+      cz = nextZ;
+    }
+
+    // Expanding ground frost shockwave ring
+    const ringGeo = new THREE.RingGeometry(0.6, 1.05, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.95
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(targetX, 0.14, targetZ);
+    g.add(ring);
+
+    this.root.add(g);
+    this.lightningBolts.push({ group: g, boltMat, glowMat, ring, ringMat, life: 0.46, maxLife: 0.46 });
   }
 
   buildBoardFrame() {
