@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=6';
+import * as THREE from '../vendor/three.module.js?v=7';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -880,23 +880,48 @@ export class ChristmasBoardWorld {
 
   buildPowerup(type) {
     const g = new THREE.Group();
-    const color = type === 'ice' ? 0x38bdf8 : 0xfacc15;
-    const mat = new THREE.MeshBasicMaterial({ color });
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: type === 'ice' ? 0x7dd3fc : 0xfde047,
-      transparent: true,
-      opacity: 0.75,
-      side: THREE.DoubleSide
-    });
-    const core = new THREE.Mesh(
-      type === 'ice'
-        ? new THREE.OctahedronGeometry(0.42, 0)
-        : new THREE.IcosahedronGeometry(0.38, 0),
-      mat
-    );
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.64, 16), ringMat);
-    g.add(core, ring);
-    g.userData.ring = ring;
+    if (type === 'ice') {
+      const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.75,
+        side: THREE.DoubleSide
+      });
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), mat);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.64, 16), ringMat);
+      g.add(core, ring);
+      g.userData.ring = ring;
+      return g;
+    }
+
+    // 3D Golden Clock / Pocket Watch symbol for 5s Slow-Mo!
+    const goldMat = new THREE.MeshLambertMaterial({ color: 0xf5b82e, flatShading: true });
+    const faceMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const handMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+    const caseMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.16, 16), goldMat);
+    caseMesh.rotation.x = Math.PI / 2;
+    const faceFront = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.18, 16), faceMat);
+    faceFront.rotation.x = Math.PI / 2;
+
+    // Hour & minute hands on both front & back so it reads clearly from any angle
+    for (const zSide of [-0.1, 0.1]) {
+      const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.25, 0.03), handMat);
+      minHand.position.set(0, 0.1, zSide);
+      const hrHand = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.17, 0.03), handMat);
+      hrHand.position.set(0.07, 0.03, zSide);
+      hrHand.rotation.z = -1.05;
+      g.add(minHand, hrHand);
+    }
+
+    // Little watch crown & top loop
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), goldMat);
+    crown.position.y = 0.5;
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.03, 6, 12), goldMat);
+    loop.position.y = 0.62;
+
+    g.add(caseMesh, faceFront, crown, loop);
     return g;
   }
 
@@ -1044,10 +1069,23 @@ export class ChristmasBoardWorld {
 
   triggerJump() {
     if (!this.runnerState.grounded) return false;
+    this.runnerState.sliding = false;
+    this.runnerState.slideTimer = 0;
     this.runnerState.grounded = false;
     this.runnerState.vy = 13.8;
     this.runnerState.squash = 1.24;
     this.spawnBurst(this.runnerState.x, 0.2, 0, 0xffffff, 6);
+    return true;
+  }
+
+  triggerSlide() {
+    if (!this.runnerState.grounded) {
+      // Fast-drop straight into a snow slide!
+      this.runnerState.vy = Math.min(this.runnerState.vy, -20);
+    }
+    this.runnerState.sliding = true;
+    this.runnerState.slideTimer = 0.85;
+    this.spawnBurst(this.runnerState.x, 0.16, 0.25, 0xeef5fc, 8);
     return true;
   }
 

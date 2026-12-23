@@ -1,7 +1,7 @@
-import * as THREE from '../vendor/three.module.js?v=6';
-import { ChristmasBoardWorld } from './world.js?v=6';
-import { HandLockedTracker } from './handTracker.js?v=6';
-import { SoundFX } from './audio.js?v=6';
+import * as THREE from '../vendor/three.module.js?v=7';
+import { ChristmasBoardWorld } from './world.js?v=7';
+import { HandLockedTracker } from './handTracker.js?v=7';
+import { SoundFX } from './audio.js?v=7';
 
 const STORAGE_BEST_KEY = 'santa_tabletop_mr_best';
 const STORAGE_HEIGHT_KEY = 'santa_tabletop_mr_height_offset';

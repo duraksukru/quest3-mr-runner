@@ -1,9 +1,9 @@
-import * as THREE from '../vendor/three.module.js?v=6';
+import * as THREE from '../vendor/three.module.js?v=7';
 
 /**
  * Meta Quest 3 WebXR Hand Tracker:
  * - Right hand: direct lateral steering, lift-up to jump, quick downward dip/tap to slide.
- * - Left hand: aim & pinch to cast Ice Spell onto the road when charged!
+ * - Left hand: swing from back to front & point at the road to blast obstacles with Ice Spell!
  */
 export class HandLockedTracker {
   constructor(scene, callbacks = {}) {
@@ -29,9 +29,13 @@ export class HandLockedTracker {
     this.relY = 0;
     this.pinching = false;
 
-    // Left hand state (for casting Ice Spell!)
+    // Left hand state (swing forward & point to blast obstacles with Ice Spell!)
     this.leftDetected = false;
     this.leftTipPos = new THREE.Vector3();
+    this.leftKnucklePos = new THREE.Vector3();
+    this.leftPrevZ = 0;
+    this.leftAimPoint = new THREE.Vector3();
+    this.leftAimValid = false;
     this.leftPinching = false;
     this.lastIceCastMs = 0;
     this.iceReadyVisual = false;
@@ -48,8 +52,7 @@ export class HandLockedTracker {
     this.lastJumpMs = 0;
     this.jumpCooldownMs = 340;
 
-    // Fixed Slide detection: triggers on a downward dip OR quick tap down toward desk
-    // (Never requires pushing hand below a solid wooden table!)
+    // Slide detection: works cleanly on top of a solid wooden table
     this.slideArmed = true;
     this.slideDepth = -0.014;
     this.slideResetDepth = 0.008;
@@ -79,24 +82,38 @@ export class HandLockedTracker {
       })
     );
 
-    // Left hand glowing Ice Spell orb marker
+    // Left hand glowing Ice Spell orb + road target reticle
     this.leftIceOrb = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.026, 0),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 })
+    );
+    this.leftIceOrb.visible = false;
+
+    const aimGeo = new THREE.RingGeometry(0.045, 0.062, 24);
+    aimGeo.rotateX(-Math.PI / 2);
+    this.leftAimRing = new THREE.Mesh(
+      aimGeo,
       new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
+        color: 0x7dd3fc,
+        side: THREE.DoubleSide,
         transparent: true,
         opacity: 0.85
       })
     );
-    this.leftIceOrb.visible = false;
+    this.leftAimRing.visible = false;
+
+    this._dir = new THREE.Vector3();
 
     this.markersGroup.add(this.cursorMesh, this.anchorRing);
-    this.scene.add(this.markersGroup, this.leftIceOrb);
+    this.scene.add(this.markersGroup, this.leftIceOrb, this.leftAimRing);
   }
 
   setIceReady(ready) {
     this.iceReadyVisual = ready;
-    if (!ready) this.leftIceOrb.visible = false;
+    if (!ready) {
+      this.leftIceOrb.visible = false;
+      this.leftAimRing.visible = false;
+    }
   }
 
   requestCalibration() {
@@ -119,6 +136,7 @@ export class HandLockedTracker {
   hideMarkers() {
     this.markersGroup.visible = false;
     this.leftIceOrb.visible = false;
+    this.leftAimRing.visible = false;
     this.handDetected = false;
     this.leftDetected = false;
   }
@@ -139,50 +157,99 @@ export class HandLockedTracker {
       else if (src.handedness === 'left') leftSource = src;
     }
 
-    // --- LEFT HAND: Ice Spell aiming & pinch-to-cast ---
+    // --- LEFT HAND: Swing back-to-front & point to blast Ice Spell! ---
     if (leftSource) {
       const lIdx = leftSource.hand.get('index-finger-tip');
+      const lKnuckle =
+        leftSource.hand.get('index-finger-phalanx-proximal') ||
+        leftSource.hand.get('index-finger-metacarpal') ||
+        leftSource.hand.get('wrist');
       const lThumb = leftSource.hand.get('thumb-tip');
+
       const lIdxPose = lIdx ? frame.getJointPose(lIdx, refSpace) : null;
+      const lKnucklePose = lKnuckle ? frame.getJointPose(lKnuckle, refSpace) : null;
       const lThumbPose = lThumb ? frame.getJointPose(lThumb, refSpace) : null;
 
       if (lIdxPose) {
-        this.leftDetected = true;
         const p = lIdxPose.transform.position;
+        const velZ = this.leftDetected && dt > 0 ? (p.z - this.leftPrevZ) / dt : 0;
+        this.leftPrevZ = p.z;
+        this.leftDetected = true;
         this.leftTipPos.set(p.x, p.y, p.z);
+
+        // Compute pointing ray intersection onto the tabletop board plane
+        if (lKnucklePose) {
+          const kp = lKnucklePose.transform.position;
+          this.leftKnucklePos.set(kp.x, kp.y, kp.z);
+          this._dir.subVectors(this.leftTipPos, this.leftKnucklePos).normalize();
+
+          const planeY = this.tableY - 0.02;
+          if (this._dir.y < -0.06) {
+            const t = (planeY - this.leftTipPos.y) / this._dir.y;
+            if (t > 0.02 && t < 3.5) {
+              this.leftAimPoint.copy(this.leftTipPos).addScaledVector(this._dir, t);
+              this.leftAimValid = true;
+            } else {
+              this.leftAimPoint.set(p.x, planeY, p.z - 0.45);
+              this.leftAimValid = true;
+            }
+          } else {
+            // Pointing forward horizontally -> project slightly ahead onto the road
+            this.leftAimPoint.set(p.x + this._dir.x * 0.65, planeY, p.z + this._dir.z * 0.65);
+            this.leftAimValid = true;
+          }
+        } else {
+          this.leftAimPoint.set(p.x, this.tableY - 0.02, p.z - 0.45);
+          this.leftAimValid = true;
+        }
 
         if (this.iceReadyVisual && !isGameOver) {
           this.leftIceOrb.visible = true;
           this.leftIceOrb.position.copy(this.leftTipPos);
           this.leftIceOrb.rotation.y += dt * 4.2;
           this.leftIceOrb.rotation.x += dt * 2.4;
+
+          this.leftAimRing.visible = this.leftAimValid;
+          this.leftAimRing.position.set(
+            this.leftAimPoint.x,
+            this.tableY - 0.012,
+            this.leftAimPoint.z
+          );
         } else {
           this.leftIceOrb.visible = false;
+          this.leftAimRing.visible = false;
         }
 
+        // Back-to-front swing throw (negative Z velocity in WebXR local-floor)
+        const swungForward = velZ < -0.52;
+
+        // Also allow pinch as a convenient secondary trigger
         let isLPinch = false;
         if (lThumbPose) {
           const tp = lThumbPose.transform.position;
           isLPinch = Math.hypot(p.x - tp.x, p.y - tp.y, p.z - tp.z) < 0.03;
         }
+        const lPinchEdge = isLPinch && !this.leftPinching;
+        this.leftPinching = isLPinch;
+
         if (
-          isLPinch &&
-          !this.leftPinching &&
           this.iceReadyVisual &&
           !isGameOver &&
-          nowMs - this.lastIceCastMs > 380
+          (swungForward || lPinchEdge) &&
+          nowMs - this.lastIceCastMs > 450
         ) {
           this.lastIceCastMs = nowMs;
-          this.onIceCast(this.leftTipPos.clone());
+          this.onIceCast(this.leftAimPoint.clone());
         }
-        this.leftPinching = isLPinch;
       } else {
         this.leftDetected = false;
         this.leftIceOrb.visible = false;
+        this.leftAimRing.visible = false;
       }
     } else {
       this.leftDetected = false;
       this.leftIceOrb.visible = false;
+      this.leftAimRing.visible = false;
     }
 
     // --- RIGHT HAND (fallback to left if right absent) ---
@@ -269,7 +336,6 @@ export class HandLockedTracker {
     }
 
     const lifted = this.relY > this.jumpHeight || (this.relY > 0.032 && velY > 0.36);
-    // Reliable slide detection: works even on top of a solid wooden table!
     const tappedDown =
       this.relY < this.slideDepth ||
       (velY < -0.22 && this.relY < 0.015);
