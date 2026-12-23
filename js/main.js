@@ -1,7 +1,7 @@
-import * as THREE from '../vendor/three.module.js?v=4';
-import { ChristmasBoardWorld } from './world.js?v=4';
-import { HandLockedTracker } from './handTracker.js?v=4';
-import { SoundFX } from './audio.js?v=4';
+import * as THREE from '../vendor/three.module.js?v=5';
+import { ChristmasBoardWorld } from './world.js?v=5';
+import { HandLockedTracker } from './handTracker.js?v=5';
+import { SoundFX } from './audio.js?v=5';
 
 const STORAGE_BEST_KEY = 'santa_tabletop_mr_best';
 
@@ -111,6 +111,11 @@ const handTracker = new HandLockedTracker(scene, {
       performJump();
     }
   },
+  onSlide: () => {
+    if (state.phase === 'playing') {
+      performSlide();
+    }
+  },
   onLiftRestart: () => {
     if (state.phase === 'gameover' && performance.now() - state.gameOverAtMs > 850) {
       sound.playButton();
@@ -126,6 +131,12 @@ document.body.classList.add('preview-mode');
 function performJump() {
   if (world.triggerJump()) {
     sound.playJump();
+  }
+}
+
+function performSlide() {
+  if (world.triggerSlide()) {
+    sound.playSlide();
   }
 }
 
@@ -179,7 +190,9 @@ function endGame(obsType) {
   dom.bestVal.textContent = state.bestScore.toLocaleString('en-US');
   dom.crashReason.textContent =
     obsType === 'sleigh'
-      ? 'Hit a sleigh! Move your hand left or right to dodge.'
+      ? 'Hit a snow sleigh! Move your hand left or right to dodge.'
+      : obsType === 'arch'
+      ? 'Hit an arch! Tap your hand down to slide underneath.'
       : obsType === 'reindeer'
       ? 'Bumped a reindeer! Lift your hand up to jump over.'
       : 'Hit a barrier! Lift your hand up to jump.';
@@ -358,6 +371,9 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (state.phase === 'playing') performJump();
     else startGame();
+  } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+    e.preventDefault();
+    if (state.phase === 'playing') performSlide();
   }
 });
 

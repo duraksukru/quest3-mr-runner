@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=4';
+import * as THREE from '../vendor/three.module.js?v=5';
 
 /**
  * Meta Quest 3 WebXR Hand Tracker for hand-locked tabletop board runner.
@@ -192,8 +192,12 @@ export class HandLockedTracker {
     if (!this.jumpArmed && this.relY < this.jumpResetHeight) {
       this.jumpArmed = true;
     }
+    if (!this.slideArmed && this.relY > this.slideResetDepth) {
+      this.slideArmed = true;
+    }
 
     const lifted = this.relY > this.jumpHeight || (this.relY > 0.032 && velY > 0.36);
+    const tappedDown = this.relY < this.slideDepth || (this.relY < -0.012 && velY < -0.34);
 
     // Pinch detection (great for restarting on Game Over too)
     let isPinchNow = false;
@@ -219,6 +223,10 @@ export class HandLockedTracker {
       this.jumpArmed = false;
       this.lastJumpMs = nowMs;
       this.onJump();
+    } else if (this.slideArmed && tappedDown && nowMs - this.lastSlideMs > this.slideCooldownMs) {
+      this.slideArmed = false;
+      this.lastSlideMs = nowMs;
+      this.onSlide();
     }
   }
 }

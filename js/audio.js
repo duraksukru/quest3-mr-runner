@@ -1,4 +1,4 @@
-// Lightweight Web Audio API sound effects + procedural Jingle Bells music box
+// Lightweight Web Audio API sound effects + cozy chill Christmas music box
 export class SoundFX {
   constructor() {
     this.ctx = null;
@@ -41,27 +41,23 @@ export class SoundFX {
     return this.musicEnabled;
   }
 
-  // Cheerful Jingle Bells chorus + soft bass notes (MIDI, duration in beats)
+  // Chill, dreamy "Silent Night" arrangement: [melodyMidi, durationBeats, chordMidis[]]
   static MELODY = [
-    // "Jingle bells, jingle bells, jingle all the way"
-    [76, 1, 60], [76, 1, 0], [76, 2, 55],
-    [76, 1, 60], [76, 1, 0], [76, 2, 55],
-    [76, 1, 60], [79, 1, 0], [72, 1.5, 55], [74, 0.5, 0],
-    [76, 4, 60],
-    // "Oh what fun it is to ride in a one-horse open sleigh"
-    [77, 1, 53], [77, 1, 0], [77, 1.5, 60], [77, 0.5, 0],
-    [77, 1, 60], [76, 1, 0], [76, 1, 55], [76, 0.5, 0], [76, 0.5, 0],
-    [76, 1, 55], [74, 1, 0], [74, 1, 50], [76, 1, 0],
-    [74, 2, 55], [79, 2, 55],
-    // Repeat with resolution
-    [76, 1, 60], [76, 1, 0], [76, 2, 55],
-    [76, 1, 60], [76, 1, 0], [76, 2, 55],
-    [76, 1, 60], [79, 1, 0], [72, 1.5, 55], [74, 0.5, 0],
-    [76, 4, 60],
-    [77, 1, 53], [77, 1, 0], [77, 1.5, 60], [77, 0.5, 0],
-    [77, 1, 60], [76, 1, 0], [76, 1, 55], [76, 0.5, 0], [76, 0.5, 0],
-    [79, 1, 55], [79, 1, 0], [77, 1, 50], [74, 1, 0],
-    [72, 4, 48]
+    // "Silent night, holy night"
+    [67, 1.5, [48, 55, 64]], [69, 0.5, null], [67, 1.0, null], [64, 3.0, [48, 55, 60]],
+    [67, 1.5, [48, 55, 64]], [69, 0.5, null], [67, 1.0, null], [64, 3.0, [48, 55, 60]],
+    // "All is calm, all is bright"
+    [74, 2.0, [43, 50, 59]], [74, 1.0, null], [71, 3.0, [43, 50, 55]],
+    [72, 2.0, [48, 55, 60]], [72, 1.0, null], [67, 3.0, [48, 52, 55]],
+    // "Round yon virgin mother and child"
+    [69, 2.0, [45, 53, 60]], [69, 1.0, null], [72, 1.5, [45, 53, 60]], [71, 0.5, null], [69, 1.0, null],
+    [67, 1.5, [48, 55, 64]], [69, 0.5, null], [67, 1.0, null], [64, 3.0, [48, 55, 60]],
+    // "Sleep in heavenly peace"
+    [74, 2.0, [43, 50, 59]], [74, 1.0, null], [77, 1.5, [43, 53, 59]], [74, 0.5, null], [71, 1.0, null],
+    [72, 3.0, [48, 55, 60]], [76, 3.0, [48, 55, 64]],
+    [72, 1.5, [48, 55, 60]], [67, 0.5, null], [64, 1.0, null],
+    [67, 1.5, [43, 53, 59]], [65, 0.5, null], [62, 1.0, null],
+    [60, 6.0, [48, 55, 60]]
   ];
 
   midiToFreq(m) {
@@ -73,7 +69,7 @@ export class SoundFX {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const beatMs = 245; // Crisp upbeat holiday tempo
+    const beatMs = 460; // Cozy relaxed ~130 eighth-beat -> calm dreamy waltz feel
     const playNext = () => {
       if (this.muted || !this.musicEnabled) {
         this.stopMusic();
@@ -82,17 +78,18 @@ export class SoundFX {
       const c = this.ensureContext();
       if (!c) return;
 
-      const [melodyMidi, beats, bassMidi] = SoundFX.MELODY[this.noteIndex];
+      const [melodyMidi, beats, chord] = SoundFX.MELODY[this.noteIndex];
       this.noteIndex = (this.noteIndex + 1) % SoundFX.MELODY.length;
 
       const now = c.currentTime;
       const dur = (beats * beatMs) / 1000;
 
-      // Music-box bell lead
+      // Soft dreamy melody chime
       if (melodyMidi > 0) {
         const osc = c.createOscillator();
         const overtone = c.createOscillator();
         const gain = c.createGain();
+        const filter = c.createBiquadFilter();
 
         osc.type = 'sine';
         osc.frequency.setValueAtTime(this.midiToFreq(melodyMidi), now);
@@ -101,37 +98,49 @@ export class SoundFX {
         overtone.frequency.setValueAtTime(this.midiToFreq(melodyMidi) * 2, now);
 
         const overGain = c.createGain();
-        overGain.gain.setValueAtTime(0.18, now);
-        overGain.gain.exponentialRampToValueAtTime(0.001, now + Math.min(dur * 0.9, 0.38));
+        overGain.gain.setValueAtTime(0.08, now);
+        overGain.gain.exponentialRampToValueAtTime(0.001, now + Math.min(dur * 1.1, 1.2));
 
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.055, now + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + Math.min(dur * 1.15, 0.55));
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1600, now);
+
+        gain.gain.setValueAtTime(0.0008, now);
+        gain.gain.linearRampToValueAtTime(0.042, now + 0.045);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + Math.min(dur * 1.45, 2.2));
 
         osc.connect(gain);
         overtone.connect(overGain);
         overGain.connect(gain);
-        gain.connect(c.destination);
+        gain.connect(filter);
+        filter.connect(c.destination);
 
         osc.start(now);
         overtone.start(now);
-        osc.stop(now + dur + 0.15);
-        overtone.stop(now + dur + 0.15);
+        osc.stop(now + Math.min(dur * 1.5, 2.3));
+        overtone.stop(now + Math.min(dur * 1.5, 2.3));
       }
 
-      // Soft warm bass accompaniment
-      if (bassMidi > 0) {
-        const bOsc = c.createOscillator();
-        const bGain = c.createGain();
-        bOsc.type = 'triangle';
-        bOsc.frequency.setValueAtTime(this.midiToFreq(bassMidi), now);
-        bGain.gain.setValueAtTime(0.001, now);
-        bGain.gain.linearRampToValueAtTime(0.032, now + 0.02);
-        bGain.gain.exponentialRampToValueAtTime(0.001, now + Math.min(dur * 1.3, 0.65));
-        bOsc.connect(bGain);
-        bGain.connect(c.destination);
-        bOsc.start(now);
-        bOsc.stop(now + dur + 0.18);
+      // Warm mellow Rhodes-like pad chord
+      if (chord && chord.length) {
+        for (const m of chord) {
+          const pOsc = c.createOscillator();
+          const pGain = c.createGain();
+          const pFilter = c.createBiquadFilter();
+          pOsc.type = 'triangle';
+          pOsc.frequency.setValueAtTime(this.midiToFreq(m), now);
+          pFilter.type = 'lowpass';
+          pFilter.frequency.setValueAtTime(620, now);
+
+          pGain.gain.setValueAtTime(0.0005, now);
+          pGain.gain.linearRampToValueAtTime(0.014, now + 0.25);
+          pGain.gain.exponentialRampToValueAtTime(0.0005, now + 2.4);
+
+          pOsc.connect(pFilter);
+          pFilter.connect(pGain);
+          pGain.connect(c.destination);
+          pOsc.start(now);
+          pOsc.stop(now + 2.45);
+        }
       }
 
       this.musicTimer = setTimeout(playNext, beats * beatMs);
@@ -165,7 +174,7 @@ export class SoundFX {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(988 * pitchScale, now);
     osc.frequency.setValueAtTime(1480 * pitchScale, now + 0.05);
-    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.setValueAtTime(0.09, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -183,12 +192,30 @@ export class SoundFX {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(220, now);
     osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
-    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.setValueAtTime(0.09, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.17);
+  }
+
+  playSlide() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(125, now + 0.22);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.25);
   }
 
   playCrash() {
@@ -201,7 +228,7 @@ export class SoundFX {
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(165, now);
     osc.frequency.exponentialRampToValueAtTime(48, now + 0.34);
-    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.setValueAtTime(0.14, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -219,7 +246,7 @@ export class SoundFX {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(660, now);
     osc.frequency.setValueAtTime(880, now + 0.045);
-    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.setValueAtTime(0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     osc.connect(gain);
     gain.connect(ctx.destination);

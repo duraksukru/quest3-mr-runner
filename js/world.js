@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=4';
+import * as THREE from '../vendor/three.module.js?v=5';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -122,6 +122,8 @@ export class ChristmasBoardWorld {
       y: 0,
       vy: 0,
       grounded: true,
+      sliding: false,
+      slideTimer: 0,
       stridePhase: 0,
       squash: 1
     };
@@ -138,56 +140,8 @@ export class ChristmasBoardWorld {
   }
 
   buildBoardFrame() {
-    const g = new THREE.Group();
-    const len = BOARD_FRONT_Z - BOARD_BACK_Z;
-    const midZ = (BOARD_FRONT_Z + BOARD_BACK_Z) * 0.5;
-    const rimH = 0.65;
-    const rimT = 0.72;
-
-    // Solid bottom tray
-    const base = new THREE.Mesh(this.geos.box, this.mats.woodDark);
-    base.scale.set(BOARD_WIDTH + rimT * 2, 0.55, len + rimT * 2);
-    base.position.set(0, -0.52, midZ);
-    g.add(base);
-
-    // Side wooden rails
-    for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(this.geos.box, this.mats.woodTrim);
-      rail.scale.set(rimT, rimH, len + rimT * 2);
-      rail.position.set(side * (BOARD_WIDTH * 0.5 + rimT * 0.5), 0.02, midZ);
-      g.add(rail);
-    }
-
-    // Back and front wooden rails
-    const backRail = new THREE.Mesh(this.geos.box, this.mats.woodTrim);
-    backRail.scale.set(BOARD_WIDTH + rimT * 2, rimH + 0.2, rimT);
-    backRail.position.set(0, 0.1, BOARD_BACK_Z - rimT * 0.5);
-    g.add(backRail);
-
-    const frontRail = new THREE.Mesh(this.geos.box, this.mats.woodTrim);
-    frontRail.scale.set(BOARD_WIDTH + rimT * 2, rimH, rimT);
-    frontRail.position.set(0, 0.02, BOARD_FRONT_Z + rimT * 0.5);
-    g.add(frontRail);
-
-    // Festive candy-cane corner posts with gold baubles
-    const postGeo = new THREE.CylinderGeometry(0.32, 0.34, 1.35, 8);
-    const goldMat = new THREE.MeshBasicMaterial({ color: 0xf5b82e });
-    const postRed = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
-    const corners = [
-      [-BOARD_WIDTH * 0.5 - rimT * 0.4, BOARD_BACK_Z - rimT * 0.4],
-      [BOARD_WIDTH * 0.5 + rimT * 0.4, BOARD_BACK_Z - rimT * 0.4],
-      [-BOARD_WIDTH * 0.5 - rimT * 0.4, BOARD_FRONT_Z + rimT * 0.4],
-      [BOARD_WIDTH * 0.5 + rimT * 0.4, BOARD_FRONT_Z + rimT * 0.4]
-    ];
-    for (const [cx, cz] of corners) {
-      const post = new THREE.Mesh(postGeo, postRed);
-      post.position.set(cx, 0.55, cz);
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 6), goldMat);
-      knob.position.set(cx, 1.35, cz);
-      g.add(post, knob);
-    }
-
-    return g;
+    // Frame removed so the snowy village floats cleanly on the table in MR
+    return new THREE.Group();
   }
 
   buildFallingSnow() {
@@ -232,83 +186,149 @@ export class ChristmasBoardWorld {
 
   buildSantaRunner() {
     const g = new THREE.Group();
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+    const cheekMat = new THREE.MeshBasicMaterial({ color: 0xf28482 });
+    const sackMat = new THREE.MeshLambertMaterial({ color: 0x8d5524, flatShading: true });
 
-    // Red Santa coat torso
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.72, 0.38), this.mats.santaRed);
-    torso.position.y = 1.04;
+    // Jolly rounded torso (layered coat)
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 0.78, 8), this.mats.santaRed);
+    torso.position.y = 1.02;
     g.add(torso);
 
-    // White fur trim
-    const furHem = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.42), this.mats.santaWhite);
-    furHem.position.y = 0.72;
-    g.add(furHem);
+    // Fluffy white coat hem + front fur strip + collar
+    const furHem = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.46, 0.16, 8), this.mats.santaWhite);
+    furHem.position.y = 0.68;
+    const furStrip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.74, 0.1), this.mats.santaWhite);
+    furStrip.position.set(0, 1.02, -0.36);
+    const furCollar = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.085, 6, 10), this.mats.santaWhite);
+    furCollar.rotation.x = Math.PI / 2;
+    furCollar.position.y = 1.42;
+    g.add(furHem, furStrip, furCollar);
 
-    // Belt + gold buckle
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.67, 0.12, 0.41), this.mats.santaBelt);
-    belt.position.y = 0.96;
-    g.add(belt);
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.15, 0.08), this.mats.santaGold);
-    buckle.position.set(0, 0.96, -0.21);
-    g.add(buckle);
+    // Wide leather belt + gleaming gold buckle
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.415, 0.425, 0.13, 8), this.mats.santaBelt);
+    belt.position.y = 0.94;
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.17, 0.09), this.mats.santaGold);
+    buckle.position.set(0, 0.94, -0.4);
+    const buckleInner = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.1), this.mats.santaBelt);
+    buckleInner.position.set(0, 0.94, -0.41);
+    g.add(belt, buckle, buckleInner);
 
-    // Green gift sack on back
-    const sack = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.56, 0.28), this.mats.sackGreen);
-    sack.position.set(0, 1.12, 0.28);
-    g.add(sack);
+    // Detailed bulging toy sack on Santa's back with peeking gift & candy cane!
+    const sackGroup = new THREE.Group();
+    sackGroup.position.set(0, 1.12, 0.36);
+    sackGroup.rotation.x = 0.14;
+    const sackBody = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), sackMat);
+    sackBody.scale.set(1.05, 1.15, 0.85);
+    const sackTie = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.12, 7), this.mats.santaGold);
+    sackTie.position.y = 0.34;
+    const peekGift = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), this.giftBoxMats[1]);
+    peekGift.position.set(-0.14, 0.45, 0.04);
+    peekGift.rotation.set(0.2, 0.5, 0.15);
+    const peekGift2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), this.giftBoxMats[2]);
+    peekGift2.position.set(0.16, 0.42, -0.02);
+    peekGift2.rotation.set(-0.15, 0.3, -0.2);
+    const cane = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.36, 6), this.mats.candyRed);
+    cane.position.set(0.04, 0.56, 0.1);
+    cane.rotation.z = 0.32;
+    sackGroup.add(sackBody, sackTie, peekGift, peekGift2, cane);
+    g.add(sackGroup);
 
-    // Head
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.46, 0.48), this.mats.santaSkin);
-    head.position.y = 1.64;
+    // Expressive head + cheeks + eyes + rosy nose + thick beard/mustache
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), this.mats.santaSkin);
+    head.position.y = 1.66;
     g.add(head);
 
-    // Fluffy white beard
-    const beard = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.22, 0.24), this.mats.santaWhite);
-    beard.position.set(0, 1.48, -0.2);
-    g.add(beard);
+    for (const sx of [-0.1, 0.1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), eyeMat);
+      eye.position.set(sx, 1.71, -0.24);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.032, 0.04), this.mats.santaWhite);
+      brow.position.set(sx, 1.77, -0.24);
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.048, 6, 5), cheekMat);
+      cheek.position.set(sx * 1.45, 1.64, -0.21);
+      g.add(eye, brow, cheek);
+    }
 
-    // Santa hat with pom-pom
-    const hatBrim = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.14, 0.54), this.mats.santaWhite);
-    hatBrim.position.y = 1.88;
-    const hatTop = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.54, 6), this.mats.santaRed);
-    hatTop.position.set(0, 2.15, 0.06);
-    hatTop.rotation.x = 0.28;
-    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), this.mats.santaWhite);
-    pom.position.set(0, 2.38, 0.18);
-    g.add(hatBrim, hatTop, pom);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 6), cheekMat);
+    nose.position.set(0, 1.65, -0.28);
+    g.add(nose);
 
-    // Arms & mittens
-    const armGeo = new THREE.BoxGeometry(0.19, 0.54, 0.19);
-    armGeo.translate(0, -0.24, 0);
+    // Mustache & layered fluffy beard
+    for (const sx of [-1, 1]) {
+      const stache = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.075, 0.09), this.mats.santaWhite);
+      stache.position.set(sx * 0.085, 1.59, -0.25);
+      stache.rotation.z = -sx * 0.25;
+      g.add(stache);
+    }
+    const beardUpper = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), this.mats.santaWhite);
+    beardUpper.scale.set(1.18, 0.85, 0.72);
+    beardUpper.position.set(0, 1.48, -0.2);
+    const beardTip = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.26, 6), this.mats.santaWhite);
+    beardTip.rotation.x = Math.PI;
+    beardTip.position.set(0, 1.32, -0.24);
+    g.add(beardUpper, beardTip);
+
+    // Floppy two-segment classic Santa hat with fluffy pom-pom
+    const hatBrim = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.075, 6, 10), this.mats.santaWhite);
+    hatBrim.rotation.x = Math.PI / 2;
+    hatBrim.position.y = 1.84;
+    const hatBase = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.42, 8), this.mats.santaRed);
+    hatBase.position.set(0, 2.02, 0.04);
+    hatBase.rotation.x = 0.28;
+    const hatTail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 6), this.mats.santaRed);
+    hatTail.position.set(0.1, 2.16, 0.22);
+    hatTail.rotation.set(1.15, 0, -0.45);
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.105, 7, 6), this.mats.santaWhite);
+    pom.position.set(0.17, 2.08, 0.39);
+    g.add(hatBrim, hatBase, hatTail, pom);
+
+    // Arms with fur cuffs & mittens
+    const armGeo = new THREE.CylinderGeometry(0.09, 0.095, 0.46, 6);
+    armGeo.translate(0, -0.21, 0);
+    const cuffGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.09, 6);
+    const mittenGeo = new THREE.SphereGeometry(0.105, 7, 6);
+
     const leftArm = new THREE.Mesh(armGeo, this.mats.santaRed);
-    leftArm.position.set(-0.42, 1.32, 0);
+    leftArm.position.set(-0.44, 1.32, 0);
     const rightArm = new THREE.Mesh(armGeo, this.mats.santaRed);
-    rightArm.position.set(0.42, 1.32, 0);
-    const mittenGeo = new THREE.BoxGeometry(0.2, 0.16, 0.2);
-    const lMit = new THREE.Mesh(mittenGeo, this.mats.santaWhite);
-    lMit.position.y = -0.52;
-    const rMit = new THREE.Mesh(mittenGeo, this.mats.santaWhite);
-    rMit.position.y = -0.52;
-    leftArm.add(lMit);
-    rightArm.add(rMit);
+    rightArm.position.set(0.44, 1.32, 0);
+
+    const lCuff = new THREE.Mesh(cuffGeo, this.mats.santaWhite);
+    lCuff.position.y = -0.4;
+    const rCuff = new THREE.Mesh(cuffGeo, this.mats.santaWhite);
+    rCuff.position.y = -0.4;
+    const lMit = new THREE.Mesh(mittenGeo, this.mats.santaBelt);
+    lMit.position.y = -0.5;
+    const rMit = new THREE.Mesh(mittenGeo, this.mats.santaBelt);
+    rMit.position.y = -0.5;
+    leftArm.add(lCuff, lMit);
+    rightArm.add(rCuff, rMit);
     g.add(leftArm, rightArm);
 
-    // Legs & boots
-    const legGeo = new THREE.BoxGeometry(0.22, 0.58, 0.24);
-    legGeo.translate(0, -0.29, 0);
+    // Legs with fur-cuffed boots
+    const legGeo = new THREE.CylinderGeometry(0.11, 0.105, 0.48, 6);
+    legGeo.translate(0, -0.24, 0);
     const leftLeg = new THREE.Mesh(legGeo, this.mats.santaRed);
-    leftLeg.position.set(-0.18, 0.68, 0);
+    leftLeg.position.set(-0.18, 0.66, 0);
     const rightLeg = new THREE.Mesh(legGeo, this.mats.santaRed);
-    rightLeg.position.set(0.18, 0.68, 0);
-    const bootGeo = new THREE.BoxGeometry(0.25, 0.18, 0.36);
+    rightLeg.position.set(0.18, 0.66, 0);
+
+    const bootCuffGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.08, 6);
+    const bootGeo = new THREE.BoxGeometry(0.24, 0.2, 0.36);
+
+    const lBootCuff = new THREE.Mesh(bootCuffGeo, this.mats.santaWhite);
+    lBootCuff.position.y = -0.46;
+    const rBootCuff = new THREE.Mesh(bootCuffGeo, this.mats.santaWhite);
+    rBootCuff.position.y = -0.46;
     const lBoot = new THREE.Mesh(bootGeo, this.mats.santaBelt);
-    lBoot.position.set(0, -0.58, -0.05);
+    lBoot.position.set(0, -0.56, -0.05);
     const rBoot = new THREE.Mesh(bootGeo, this.mats.santaBelt);
-    rBoot.position.set(0, -0.58, -0.05);
-    leftLeg.add(lBoot);
-    rightLeg.add(rBoot);
+    rBoot.position.set(0, -0.56, -0.05);
+    leftLeg.add(lBootCuff, lBoot);
+    rightLeg.add(rBootCuff, rBoot);
     g.add(leftLeg, rightLeg);
 
-    g.userData = { leftArm, rightArm, leftLeg, rightLeg };
+    g.userData = { leftArm, rightArm, leftLeg, rightLeg, pom };
     return g;
   }
 
@@ -719,25 +739,126 @@ export class ChristmasBoardWorld {
 
   buildSleigh() {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(this.geos.box, this.mats.sleighRed);
-    body.scale.set(1.95, 1.3, 3.3);
-    body.position.y = 0.98;
-    const trim = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
-    trim.scale.set(2.02, 0.18, 3.36);
-    trim.position.y = 1.56;
 
-    // Gold runners
-    for (const sx of [-0.72, 0.72]) {
-      const runner = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
-      runner.scale.set(0.14, 0.14, 3.7);
-      runner.position.set(sx, 0.14, 0);
-      g.add(runner);
+    // Two long curved golden-steel ski runners with upturned front curls
+    for (const sx of [-0.78, 0.78]) {
+      const ski = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
+      ski.scale.set(0.14, 0.1, 3.35);
+      ski.position.set(sx, 0.08, -0.05);
+      g.add(ski);
+
+      const curl1 = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
+      curl1.scale.set(0.14, 0.1, 0.72);
+      curl1.position.set(sx, 0.24, 1.78);
+      curl1.rotation.x = -0.52;
+      g.add(curl1);
+
+      const curl2 = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
+      curl2.scale.set(0.14, 0.1, 0.56);
+      curl2.position.set(sx, 0.58, 2.02);
+      curl2.rotation.x = -1.2;
+      g.add(curl2);
+
+      // Vertical wooden support struts
+      for (const sz of [-1.0, 0.05, 1.0]) {
+        const strut = new THREE.Mesh(this.geos.box, this.mats.woodTrim);
+        strut.scale.set(0.11, 0.46, 0.11);
+        strut.position.set(sx, 0.32, sz);
+        g.add(strut);
+      }
+
+      // Swept red side walls with gold top rail
+      const side = new THREE.Mesh(this.geos.box, this.mats.sleighRed);
+      side.scale.set(0.16, 0.68, 2.75);
+      side.position.set(sx, 0.84, -0.1);
+      g.add(side);
+
+      const rail = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
+      rail.scale.set(0.2, 0.1, 2.86);
+      rail.position.set(sx, 1.2, -0.1);
+      g.add(rail);
     }
-    // Toy stack in back of sleigh
-    const gift = new THREE.Mesh(this.geos.box, this.giftBoxMats[1]);
-    gift.scale.set(0.95, 0.95, 0.95);
-    gift.position.set(0, 2.02, -0.45);
-    g.add(body, trim, gift);
+
+    // Sleigh floor deck + sloped front dashboard
+    const deck = new THREE.Mesh(this.geos.box, this.mats.woodDark);
+    deck.scale.set(1.66, 0.14, 2.75);
+    deck.position.set(0, 0.52, -0.1);
+    g.add(deck);
+
+    const frontDash = new THREE.Mesh(this.geos.box, this.mats.sleighRed);
+    frontDash.scale.set(1.68, 0.82, 0.22);
+    frontDash.position.set(0, 0.96, 1.32);
+    frontDash.rotation.x = 0.28;
+    const dashTrim = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
+    dashTrim.scale.set(1.74, 0.12, 0.26);
+    dashTrim.position.set(0, 1.36, 1.44);
+    g.add(frontDash, dashTrim);
+
+    // Warm front lantern
+    const lantern = new THREE.Mesh(this.geos.box, this.mats.lampGlow);
+    lantern.scale.set(0.26, 0.26, 0.26);
+    lantern.position.set(0, 1.05, 1.54);
+    g.add(lantern);
+
+    // Sloped cozy red backrest & bench seat
+    const bench = new THREE.Mesh(this.geos.box, this.mats.woodTrim);
+    bench.scale.set(1.48, 0.18, 0.72);
+    bench.position.set(0, 0.88, 0.15);
+    const back = new THREE.Mesh(this.geos.box, this.mats.sleighRed);
+    back.scale.set(1.68, 1.02, 0.2);
+    back.position.set(0, 1.15, -1.48);
+    back.rotation.x = -0.22;
+    const backTrim = new THREE.Mesh(this.geos.box, this.mats.sleighGold);
+    backTrim.scale.set(1.74, 0.12, 0.24);
+    backTrim.position.set(0, 1.66, -1.58);
+    g.add(bench, back, backTrim);
+
+    // Pile of colorful wrapped gifts inside the open back
+    const g1 = this.buildGift();
+    g1.position.set(-0.34, 1.08, -0.78);
+    g1.rotation.y = 0.35;
+    const g2 = this.buildGift();
+    g2.scale.setScalar(0.84);
+    g2.position.set(0.36, 1.02, -0.68);
+    g2.rotation.y = -0.4;
+    const g3 = this.buildGift();
+    g3.scale.setScalar(0.76);
+    g3.position.set(0.02, 1.58, -0.82);
+    g3.rotation.y = 0.2;
+    g.add(g1, g2, g3);
+
+    return g;
+  }
+
+  buildOverheadArch() {
+    const g = new THREE.Group();
+    // Two candy-cane side posts flanking the lane
+    for (const sx of [-1.02, 1.02]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 2.75, 8), this.mats.candyWhite);
+      post.position.set(sx, 1.38, 0);
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.45, 8), this.mats.candyRed);
+      stripe.position.set(sx, 1.05, 0);
+      const stripe2 = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.45, 8), this.mats.candyRed);
+      stripe2.position.set(sx, 2.05, 0);
+      g.add(post, stripe, stripe2);
+    }
+    // Overhead beam suspended above Santa's slide height (slide cleanly underneath!)
+    const beam = new THREE.Mesh(this.geos.box, this.mats.candyRed);
+    beam.scale.set(2.26, 0.72, 0.28);
+    beam.position.set(0, 1.98, 0);
+    const garland = new THREE.Mesh(this.geos.box, this.mats.pine);
+    garland.scale.set(2.36, 0.26, 0.34);
+    garland.position.set(0, 2.38, 0);
+    const snowCap = new THREE.Mesh(this.geos.box, this.mats.roofSnow);
+    snowCap.scale.set(2.38, 0.14, 0.36);
+    snowCap.position.set(0, 2.54, 0);
+    const bell1 = new THREE.Mesh(this.geos.bauble, this.mats.baubleGold);
+    bell1.position.set(-0.62, 1.62, 0.18);
+    const bell2 = new THREE.Mesh(this.geos.bauble, this.mats.baubleGold);
+    bell2.position.set(0.62, 1.62, 0.18);
+    const bell3 = new THREE.Mesh(this.geos.bauble, this.mats.baubleRed);
+    bell3.position.set(0, 1.62, 0.18);
+    g.add(beam, garland, snowCap, bell1, bell2, bell3);
     return g;
   }
 
@@ -778,7 +899,7 @@ export class ChristmasBoardWorld {
       const zLocal = (Math.random() - 0.5) * 2.2;
       const roll = Math.random();
 
-      if (roll < 0.36) {
+      if (roll < 0.28) {
         // Reindeer obstacle (jump over or dodge!)
         const deer = this.buildReindeer();
         deer.position.set(x, 0, zLocal);
@@ -793,10 +914,11 @@ export class ChristmasBoardWorld {
           halfD: 0.75,
           height: 1.05,
           jumpable: true,
+          passUnder: false,
           hit: false
         });
         this.spawnGiftArc(chunk, x, zLocal);
-      } else if (roll < 0.72) {
+      } else if (roll < 0.56) {
         // Candy-cane barrier (jump over!)
         const bar = this.buildCandyBarrier();
         bar.position.set(x, 0, zLocal);
@@ -809,11 +931,29 @@ export class ChristmasBoardWorld {
           halfD: 0.32,
           height: 0.98,
           jumpable: true,
+          passUnder: false,
           hit: false
         });
         this.spawnGiftArc(chunk, x, zLocal);
+      } else if (roll < 0.80) {
+        // Overhead garland arch (tap hand DOWN to slide underneath!)
+        const arch = this.buildOverheadArch();
+        arch.position.set(x, 0, zLocal);
+        chunk.dynamicItems.add(arch);
+        chunk.obstacles.push({
+          type: 'arch',
+          x,
+          zLocal,
+          halfW: 0.95,
+          halfD: 0.35,
+          height: 2.55,
+          jumpable: false,
+          passUnder: true,
+          hit: false
+        });
+        this.spawnGift(chunk, x, 0.58, zLocal);
       } else {
-        // Tall festive sleigh (switch lanes around!)
+        // Curved festive snow sleigh (switch lanes around!)
         const sleigh = this.buildSleigh();
         sleigh.position.set(x, 0, zLocal);
         chunk.dynamicItems.add(sleigh);
@@ -821,10 +961,11 @@ export class ChristmasBoardWorld {
           type: 'sleigh',
           x,
           zLocal,
-          halfW: 0.95,
-          halfD: 1.65,
-          height: 2.6,
+          halfW: 0.92,
+          halfD: 1.55,
+          height: 1.85,
           jumpable: false,
+          passUnder: false,
           hit: false
         });
       }
@@ -930,18 +1071,38 @@ export class ChristmasBoardWorld {
       }
     }
 
+    // Slide timer countdown
+    if (this.runnerState.sliding) {
+      this.runnerState.slideTimer -= dt;
+      if (this.runnerState.slideTimer <= 0) {
+        this.runnerState.sliding = false;
+        this.runnerState.slideTimer = 0;
+      }
+    }
+
     this.runner.position.y = this.runnerState.y;
     this.runnerState.squash += (1 - this.runnerState.squash) * Math.min(1, dt * 14);
     const inv = 1 / Math.sqrt(Math.max(0.5, this.runnerState.squash));
-    this.runner.scale.set(inv, this.runnerState.squash, inv);
+    if (this.runnerState.sliding) {
+      this.runner.scale.set(1.12, 0.56, 1.12);
+      this.runner.rotation.x = 0.85;
+    } else {
+      this.runner.scale.set(inv, this.runnerState.squash, inv);
+      this.runner.rotation.x *= 0.78;
+    }
 
     const shadowScale = Math.max(0.38, 1 - this.runnerState.y * 0.22);
     this.runnerShadow.position.x = this.runnerState.x;
-    this.runnerShadow.scale.setScalar(shadowScale);
+    this.runnerShadow.scale.setScalar(this.runnerState.sliding ? shadowScale * 1.25 : shadowScale);
 
-    // Stride animation
+    // Stride / slide animation
     const { leftArm, rightArm, leftLeg, rightLeg } = this.runner.userData;
-    if (playing && this.runnerState.grounded) {
+    if (this.runnerState.sliding) {
+      leftLeg.rotation.x = -1.2;
+      rightLeg.rotation.x = -1.05;
+      leftArm.rotation.x = -0.9;
+      rightArm.rotation.x = -0.9;
+    } else if (playing && this.runnerState.grounded) {
       this.runnerState.stridePhase += dt * (7 + speed * 0.65);
       const s = Math.sin(this.runnerState.stridePhase) * 0.85;
       leftLeg.rotation.x = s;
@@ -978,7 +1139,7 @@ export class ChristmasBoardWorld {
         gift.mesh.rotation.y += dt * 2.8;
         if (!playing) continue;
         const wz = cz + gift.zLocal;
-        if (Math.abs(wz) < 0.92 && Math.abs(gift.x - rX) < 0.95 && Math.abs(gift.y - (rY + 0.95)) < 1.25) {
+        if (Math.abs(wz) < 0.92 && Math.abs(gift.x - rX) < 0.95 && Math.abs(gift.y - (rY + 0.9)) < 1.25) {
           gift.collected = true;
           gift.mesh.visible = false;
           this.spawnBurst(gift.x, gift.y, wz, 0xffd166, 8);
@@ -994,6 +1155,7 @@ export class ChristmasBoardWorld {
         const hitX = Math.abs(obs.x - rX) < obs.halfW * 0.78 + 0.22;
         if (hitZ && hitX) {
           if (obs.jumpable && rY > obs.height * 0.72) continue;
+          if (obs.passUnder && this.runnerState.sliding) continue;
           obs.hit = true;
           this.spawnBurst(rX, rY + 0.9, 0, 0xef4444, 12);
           if (onCrash) onCrash(obs.type);
