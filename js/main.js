@@ -1,8 +1,8 @@
-import * as THREE from '../vendor/three.module.js?v=12';
-import { ChristmasBoardWorld } from './world.js?v=12';
-import { HandLockedTracker } from './handTracker.js?v=12';
-import { SoundFX } from './audio.js?v=12';
-import { CHARACTERS, PETS } from './catalog.js?v=12';
+import * as THREE from '../vendor/three.module.js?v=13';
+import { ChristmasBoardWorld } from './world.js?v=13';
+import { HandLockedTracker } from './handTracker.js?v=13';
+import { SoundFX } from './audio.js?v=13';
+import { CHARACTERS, PETS } from './catalog.js?v=13';
 
 const STORAGE_BEST_KEY = 'santa_tabletop_mr_best';
 const STORAGE_HEIGHT_KEY = 'santa_tabletop_mr_height_offset';
@@ -52,12 +52,12 @@ const state = {
   speed: 0,
   maxSpeed: 21,
   gameOverAtMs: 0,
-  last3DBtnMs: 0,
 
   // Shop state
   shopOpen: false,
   shopReturnPhase: 'ready',
   shopTab: 'chars', // 'chars' | 'pets'
+  shopPage: 0,
 
   // Power-ups
   iceCharges: 0,
@@ -179,16 +179,6 @@ const handTracker = new HandLockedTracker(scene, {
     if (state.phase === 'playing' && !state.shopOpen && state.iceCharges > 0) {
       castIceSpell(leftTipWorldPos);
     }
-  },
-  onLiftRestart: () => {
-    if (
-      state.phase === 'gameover' &&
-      !state.shopOpen &&
-      performance.now() - state.gameOverAtMs > 850
-    ) {
-      sound.playButton();
-      startGame();
-    }
   }
 });
 
@@ -204,29 +194,107 @@ function updateHeightLabels() {
   const label = getHeightLabel();
   if (dom.heightValStart) dom.heightValStart.textContent = label;
   if (dom.heightValOver) dom.heightValOver.textContent = label;
-  if (state.phase === 'gameover') {
+  if (state.phase === 'gameover' && !state.shopOpen) {
     world.setGameOverVisible(true, Math.floor(state.score), state.gifts, state.bestScore, label);
   }
 }
 
-// --- Shop Logic ---
+// --- Shared Buy / Equip Action ---
+function interactShopItem(isChar, item) {
+  const owned = isChar
+    ? wallet.unlockedChars.includes(item.id)
+    : wallet.unlockedPets.includes(item.id);
+  const equipped = isChar
+    ? wallet.selectedChar === item.id
+    : wallet.selectedPet === item.id;
+  const canAfford = wallet.gifts >= item.price;
+
+  if (isChar) {
+    if (owned) {
+      wallet.selectedChar = item.id;
+      world.setCharacter(item.id);
+      sound.playButton();
+    } else if (canAfford) {
+      wallet.gifts -= item.price;
+      wallet.unlockedChars.push(item.id);
+      wallet.selectedChar = item.id;
+      world.setCharacter(item.id);
+      sound.playPowerup();
+    } else {
+      sound.playCrash();
+      return;
+    }
+  } else {
+    if (equipped) {
+      wallet.selectedPet = null;
+      world.setPet(null);
+      sound.playButton();
+    } else if (owned) {
+      wallet.selectedPet = item.id;
+      world.setPet(item.id);
+      sound.playButton();
+    } else if (canAfford) {
+      wallet.gifts -= item.price;
+      wallet.unlockedPets.push(item.id);
+      wallet.selectedPet = item.id;
+      world.setPet(item.id);
+      sound.playPowerup();
+    } else {
+      sound.playCrash();
+      return;
+    }
+  }
+  saveWallet();
+  renderShop();
+  if (state.xrActive && state.shopOpen) {
+    world.updateShopBoard(getShopBoardData(), null);
+  }
+}
+
+function getShopBoardData() {
+  const list = state.shopTab === 'chars' ? CHARACTERS : PETS;
+  const perPage = 4;
+  const totalPages = Math.max(1, Math.ceil(list.length / perPage));
+  state.shopPage = Math.max(0, Math.min(state.shopPage, totalPages - 1));
+  const slice = list.slice(state.shopPage * perPage, state.shopPage * perPage + perPage);
+  return {
+    tab: state.shopTab,
+    page: state.shopPage,
+    totalPages,
+    items: slice,
+    bank: wallet.gifts,
+    unlocked: state.shopTab === 'chars' ? wallet.unlockedChars : wallet.unlockedPets,
+    equippedId: state.shopTab === 'chars' ? wallet.selectedChar : wallet.selectedPet
+  };
+}
+
+// --- Shop Open / Close ---
 function openShop() {
   sound.playButton();
   state.shopOpen = true;
   state.shopReturnPhase = state.phase;
+  state.shopPage = 0;
   dom.startScreen.classList.add('hidden');
   dom.gameOverScreen.classList.add('hidden');
-  dom.shopScreen.classList.remove('hidden');
   world.setGameOverVisible(false);
-  renderShop();
+
+  if (state.xrActive) {
+    // In Quest 3 MR, use the native 3D Shop board with laser ray + dot + pinch!
+    dom.shopScreen.classList.add('hidden');
+    world.setShopBoardVisible(true, getShopBoardData());
+  } else {
+    dom.shopScreen.classList.remove('hidden');
+    renderShop();
+  }
 }
 
 function closeShop() {
   sound.playButton();
   state.shopOpen = false;
   dom.shopScreen.classList.add('hidden');
+  world.setShopBoardVisible(false);
+
   if (state.shopReturnPhase === 'gameover') {
-    dom.gameOverScreen.classList.remove('hidden');
     world.setGameOverVisible(
       true,
       Math.floor(state.score),
@@ -234,6 +302,7 @@ function closeShop() {
       state.bestScore,
       getHeightLabel()
     );
+    if (!state.xrActive) dom.gameOverScreen.classList.remove('hidden');
   } else if (state.shopReturnPhase === 'ready') {
     dom.startScreen.classList.remove('hidden');
   }
@@ -277,48 +346,41 @@ function renderShop() {
       }">${btnLabel}</button>
     `;
 
-    const btn = card.querySelector('button');
-    btn.addEventListener('click', () => {
-      if (isChar) {
-        if (owned) {
-          wallet.selectedChar = item.id;
-          world.setCharacter(item.id);
-          sound.playButton();
-        } else if (canAfford) {
-          wallet.gifts -= item.price;
-          wallet.unlockedChars.push(item.id);
-          wallet.selectedChar = item.id;
-          world.setCharacter(item.id);
-          sound.playPowerup();
-        } else {
-          sound.playCrash();
-          return;
-        }
-      } else {
-        if (equipped) {
-          wallet.selectedPet = null;
-          world.setPet(null);
-          sound.playButton();
-        } else if (owned) {
-          wallet.selectedPet = item.id;
-          world.setPet(item.id);
-          sound.playButton();
-        } else if (canAfford) {
-          wallet.gifts -= item.price;
-          wallet.unlockedPets.push(item.id);
-          wallet.selectedPet = item.id;
-          world.setPet(item.id);
-          sound.playPowerup();
-        } else {
-          sound.playCrash();
-          return;
-        }
-      }
-      saveWallet();
-      renderShop();
+    card.querySelector('button').addEventListener('click', () => {
+      interactShopItem(isChar, item);
     });
-
     dom.shopGrid.appendChild(card);
+  }
+}
+
+function handle3DShopAction(action) {
+  if (!action) return;
+  if (action === 'tab_chars') {
+    state.shopTab = 'chars';
+    state.shopPage = 0;
+    sound.playButton();
+    world.updateShopBoard(getShopBoardData(), action);
+  } else if (action === 'tab_pets') {
+    state.shopTab = 'pets';
+    state.shopPage = 0;
+    sound.playButton();
+    world.updateShopBoard(getShopBoardData(), action);
+  } else if (action === 'prev') {
+    state.shopPage = Math.max(0, state.shopPage - 1);
+    sound.playButton();
+    world.updateShopBoard(getShopBoardData(), action);
+  } else if (action === 'next') {
+    state.shopPage += 1;
+    sound.playButton();
+    world.updateShopBoard(getShopBoardData(), action);
+  } else if (action === 'back') {
+    closeShop();
+  } else if (action.startsWith('item:')) {
+    const id = action.slice(5);
+    const isChar = state.shopTab === 'chars';
+    const list = isChar ? CHARACTERS : PETS;
+    const item = list.find((it) => it.id === id);
+    if (item) interactShopItem(isChar, item);
   }
 }
 
@@ -376,6 +438,7 @@ function startGame() {
   sound.ensureContext();
   sound.startMusic();
   state.shopOpen = false;
+  world.setShopBoardVisible(false);
   world.reset();
   world.setCharacter(wallet.selectedChar);
   world.setPet(wallet.selectedPet);
@@ -387,6 +450,7 @@ function startGame() {
   state.iceCharges = 0;
   state.slowMoTimer = 0;
   handTracker.setIceReady(false);
+  handTracker.hidePointer();
 
   dom.startScreen.classList.add('hidden');
   dom.gameOverScreen.classList.add('hidden');
@@ -433,7 +497,10 @@ function endGame(obsType) {
 
   updateHeightLabels();
   updatePowerupHUD();
-  dom.gameOverScreen.classList.remove('hidden');
+  // In Quest 3 MR, rely on the crisp 3D Game Over board + laser dot + pinch-to-click!
+  if (!state.xrActive) {
+    dom.gameOverScreen.classList.remove('hidden');
+  }
 }
 
 function updateHUD() {
@@ -446,7 +513,10 @@ function updateHUD() {
   dom.speedFill.style.width = `${pct.toFixed(1)}%`;
 
   if (state.xrActive) {
-    if (handTracker.handDetected) {
+    if (state.phase === 'gameover' || state.shopOpen) {
+      dom.handText.textContent = 'Point ray at a button & PINCH to click';
+      dom.handDot.className = 'dot ready';
+    } else if (handTracker.handDetected) {
       const side = handTracker.handedness === 'right' ? 'Right' : 'Left';
       dom.handText.textContent = handTracker.calibrated
         ? `${side} hand · Lift: Jump · Down: Slide`
@@ -549,6 +619,12 @@ async function startXRSession() {
       camera.lookAt(0, 1.0, -9.5);
       world.applyPlacement('preview');
       if (state.phase === 'playing') dom.touchPad.classList.remove('hidden');
+      if (state.phase === 'gameover' && !state.shopOpen) dom.gameOverScreen.classList.remove('hidden');
+      if (state.shopOpen) {
+        world.setShopBoardVisible(false);
+        dom.shopScreen.classList.remove('hidden');
+        renderShop();
+      }
     });
   } catch (err) {
     console.warn('XR session failed:', err);
@@ -657,42 +733,48 @@ renderer.setAnimationLoop((now, frame) => {
   }
 
   if (state.xrActive && frame && state.xrRefSpace && state.xrSession) {
+    const inMenu = state.phase === 'gameover' || state.shopOpen;
     const wasCalibrated = handTracker.calibrated;
-    handTracker.update(
-      frame,
-      state.xrRefSpace,
-      state.xrSession,
-      dt,
-      state.phase === 'gameover' && !state.shopOpen
-    );
+    handTracker.update(frame, state.xrRefSpace, state.xrSession, dt, inMenu);
 
     if (!wasCalibrated && handTracker.calibrated) {
       applyXRPlacement();
     }
-    if (state.phase === 'playing' && !state.shopOpen && handTracker.handDetected && handTracker.calibrated) {
-      world.setTargetNormX(handTracker.normX);
-    }
-    if (
-      state.phase === 'gameover' &&
-      !state.shopOpen &&
-      handTracker.handDetected &&
-      now - state.gameOverAtMs > 700 &&
-      now - state.last3DBtnMs > 380
-    ) {
-      const action = world.getGameOverActionAt(handTracker.tipPos);
-      if (action) {
-        state.last3DBtnMs = now;
-        if (action === 'restart') {
-          sound.playButton();
-          startGame();
-        } else if (action === 'shop') {
-          openShop();
-        } else if (action === 'height_down') {
-          adjustHeight(-0.04);
-        } else if (action === 'height_up') {
-          adjustHeight(0.04);
+
+    if (inMenu && handTracker.pointerActive) {
+      const xrCam = renderer.xr.getCamera(camera);
+      const camPos = xrCam ? xrCam.position : camera.position;
+
+      if (state.shopOpen) {
+        const hit = world.raycastShop(handTracker.pointerRay);
+        const hovered = hit ? hit.action : null;
+        world.setShopHover(hovered);
+        handTracker.updatePointerVisual(hit ? hit.hitPoint : null, !!hovered, camPos);
+        if (handTracker.pinchClicked && hovered) {
+          handle3DShopAction(hovered);
+        }
+      } else {
+        const hit = world.raycastGameOver(handTracker.pointerRay);
+        const hovered = hit ? hit.action : null;
+        world.setGameOverHover(hovered);
+        handTracker.updatePointerVisual(hit ? hit.hitPoint : null, !!hovered, camPos);
+        if (handTracker.pinchClicked && hovered && now - state.gameOverAtMs > 500) {
+          if (hovered === 'restart') {
+            sound.playButton();
+            startGame();
+          } else if (hovered === 'shop') {
+            openShop();
+          } else if (hovered === 'height_down') {
+            adjustHeight(-0.04);
+          } else if (hovered === 'height_up') {
+            adjustHeight(0.04);
+          }
         }
       }
+    } else if (inMenu) {
+      handTracker.hidePointer();
+    } else if (state.phase === 'playing' && handTracker.handDetected && handTracker.calibrated) {
+      world.setTargetNormX(handTracker.normX);
     }
   }
 

@@ -1,5 +1,5 @@
-import * as THREE from '../vendor/three.module.js?v=12';
-import { buildCharacterMesh, buildPetMesh } from './catalog.js?v=12';
+import * as THREE from '../vendor/three.module.js?v=13';
+import { buildCharacterMesh, buildPetMesh } from './catalog.js?v=13';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -521,60 +521,60 @@ export class ChristmasBoardWorld {
     this.goCtx = this.goCanvas.getContext('2d');
     this.goTexture = new THREE.CanvasTexture(this.goCanvas);
 
-    const panel = new THREE.Mesh(
+    this.goPanelMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(8.6, 6.45),
-      new THREE.MeshBasicMaterial({ map: this.goTexture, transparent: true })
+      new THREE.MeshBasicMaterial({ map: this.goTexture, transparent: true, side: THREE.DoubleSide })
     );
-    g.add(panel);
+    g.add(this.goPanelMesh);
 
-    const mkHit = (w, h, x, y, action) => {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, 1.6),
-        new THREE.MeshBasicMaterial({ visible: false })
-      );
-      m.position.set(x, y, 0.35);
-      m.userData.action = action;
-      g.add(m);
-      return m;
-    };
+    this._raycaster = new THREE.Raycaster();
+    this._goLastHover = null;
+    this._goLastState = { score: 0, gifts: 0, best: 0, heightLabel: '0 cm' };
 
-    // Hitboxes matched to canvas button layout
-    this.goButtons = [
-      mkHit(3.8, 1.25, -2.0, -0.85, 'restart'),
-      mkHit(3.2, 1.25, 2.05, -0.85, 'shop'),
-      mkHit(2.3, 1.05, -2.35, -2.1, 'height_down'),
-      mkHit(2.3, 1.05, 2.35, -2.1, 'height_up')
+    // Canvas-pixel rects for exact 1:1 UV raycast hit testing
+    this.goRects = [
+      { action: 'restart', x: 36, y: 192, w: 232, h: 68 },
+      { action: 'shop', x: 284, y: 192, w: 192, h: 68 },
+      { action: 'height_down', x: 36, y: 278, w: 134, h: 52 },
+      { action: 'height_up', x: 342, y: 278, w: 134, h: 52 }
     ];
-    this.restartBtnMesh = this.goButtons[0];
 
-    this.updateGameOverBoard(0, 0, 0, '0 cm');
+    // Also build the 3D Holiday Shop board right inside the same MR coordinate frame
+    this.shopBoard = this.buildShopBoard();
+    this.shopBoard.visible = false;
+    this.root.add(this.shopBoard);
+
+    this.updateGameOverBoard(0, 0, 0, '0 cm', null);
     return g;
   }
 
-  updateGameOverBoard(score, gifts, best, heightLabel = '0 cm') {
+  _roundRect(ctx, x, y, rw, rh, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + rw - r, y);
+    ctx.quadraticCurveTo(x + rw, y, x + rw, y + r);
+    ctx.lineTo(x + rw, y + rh - r);
+    ctx.quadraticCurveTo(x + rw, y + rh, x + rw - r, y + rh);
+    ctx.lineTo(x + r, y + rh);
+    ctx.quadraticCurveTo(x, y + rh, x, y + rh - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  updateGameOverBoard(score, gifts, best, heightLabel = '0 cm', hovered = null) {
+    this._goLastState = { score, gifts, best, heightLabel };
+    this._goLastHover = hovered;
+
     const ctx = this.goCtx;
     const w = this.goCanvas.width;
     const h = this.goCanvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    const roundRect = (x, y, rw, rh, r) => {
-      ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.lineTo(x + rw - r, y);
-      ctx.quadraticCurveTo(x + rw, y, x + rw, y + r);
-      ctx.lineTo(x + rw, y + rh - r);
-      ctx.quadraticCurveTo(x + rw, y + rh, x + rw - r, y + rh);
-      ctx.lineTo(x + r, y + rh);
-      ctx.quadraticCurveTo(x, y + rh, x, y + rh - r);
-      ctx.lineTo(x, y + r);
-      ctx.quadraticCurveTo(x, y, x + r, y);
-      ctx.closePath();
-    };
-
     ctx.fillStyle = 'rgba(15, 25, 38, 0.94)';
     ctx.strokeStyle = 'rgba(255, 209, 102, 0.9)';
     ctx.lineWidth = 6;
-    roundRect(12, 12, w - 24, h - 24, 28);
+    this._roundRect(ctx, 12, 12, w - 24, h - 24, 28);
     ctx.fill();
     ctx.stroke();
 
@@ -597,68 +597,248 @@ export class ChristmasBoardWorld {
     ctx.fillStyle = '#6ee7b7';
     ctx.fillText(String(best), w - 112, 160);
 
-    // PLAY AGAIN button (left)
-    ctx.fillStyle = '#f5b82e';
-    roundRect(36, 192, 232, 68, 16);
-    ctx.fill();
-    ctx.fillStyle = '#141921';
-    ctx.font = '800 26px system-ui, sans-serif';
-    ctx.fillText('PLAY AGAIN', 152, 236);
+    const drawBtn = (x, y, bw, bh, r, fill, text, textColor, isHover) => {
+      ctx.fillStyle = fill;
+      this._roundRect(ctx, x, y, bw, bh, r);
+      ctx.fill();
+      if (isHover) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+      }
+      ctx.fillStyle = textColor;
+      ctx.font = bh >= 60 ? '800 26px system-ui, sans-serif' : '700 22px system-ui, sans-serif';
+      ctx.fillText(text, x + bw / 2, y + bh / 2 + 9);
+    };
 
-    // SHOP button (right)
-    ctx.fillStyle = '#38bdf8';
-    roundRect(284, 192, 192, 68, 16);
-    ctx.fill();
-    ctx.fillStyle = '#082032';
-    ctx.font = '800 26px system-ui, sans-serif';
-    ctx.fillText('SHOP', 380, 236);
+    drawBtn(36, 192, 232, 68, 16, hovered === 'restart' ? '#ffd166' : '#f5b82e', 'PLAY AGAIN', '#141921', hovered === 'restart');
+    drawBtn(284, 192, 192, 68, 16, hovered === 'shop' ? '#7dd3fc' : '#38bdf8', 'SHOP', '#082032', hovered === 'shop');
+    drawBtn(36, 278, 134, 52, 12, hovered === 'height_down' ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.16)', '− DOWN', '#f8fafc', hovered === 'height_down');
+    drawBtn(342, 278, 134, 52, 12, hovered === 'height_up' ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.16)', '+ UP', '#f8fafc', hovered === 'height_up');
 
-    // HEIGHT row
-    ctx.fillStyle = 'rgba(255,255,255,0.14)';
-    roundRect(36, 278, 134, 52, 12);
-    ctx.fill();
-    roundRect(342, 278, 134, 52, 12);
-    ctx.fill();
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 22px system-ui, sans-serif';
-    ctx.fillText('− DOWN', 103, 312);
-    ctx.fillText('+ UP', 409, 312);
     ctx.fillStyle = '#fde68a';
     ctx.font = '700 20px system-ui, sans-serif';
     ctx.fillText(`HT: ${heightLabel}`, w / 2, 312);
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText('Tap button, raise hand, or pinch to restart', w / 2, 354);
+    ctx.fillText('Aim dot at a button & PINCH to click', w / 2, 354);
 
     this.goTexture.needsUpdate = true;
   }
 
-  getGameOverActionAt(worldPos) {
-    if (!this.gameOverBoard.visible || !worldPos) return null;
-    for (const btn of this.goButtons) {
-      btn.updateWorldMatrix(true, false);
-      const box = new THREE.Box3().setFromObject(btn);
-      box.expandByScalar(0.05);
-      if (box.containsPoint(worldPos)) {
-        return btn.userData.action;
-      }
+  setGameOverHover(action) {
+    if (action !== this._goLastHover) {
+      const s = this._goLastState;
+      this.updateGameOverBoard(s.score, s.gifts, s.best, s.heightLabel, action);
     }
-    return null;
   }
 
-  getRestartButtonWorldBox() {
-    if (!this.gameOverBoard.visible) return null;
-    this.restartBtnMesh.updateWorldMatrix(true, false);
-    const box = new THREE.Box3().setFromObject(this.restartBtnMesh);
-    box.expandByScalar(0.06);
-    return box;
+  raycastGameOver(ray) {
+    if (!this.gameOverBoard.visible || !ray) return null;
+    this.goPanelMesh.updateWorldMatrix(true, false);
+    this._raycaster.ray.copy(ray);
+    const hits = this._raycaster.intersectObject(this.goPanelMesh, false);
+    if (!hits.length || !hits[0].uv) return null;
+
+    const uv = hits[0].uv;
+    const px = uv.x * this.goCanvas.width;
+    const py = (1 - uv.y) * this.goCanvas.height;
+    let action = null;
+    for (const r of this.goRects) {
+      if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
+        action = r.action;
+        break;
+      }
+    }
+    return { hitPoint: hits[0].point.clone(), action };
+  }
+
+  // --- Native 3D Holiday Shop Board for Meta Quest 3 MR pinch-to-click ---
+  buildShopBoard() {
+    const g = new THREE.Group();
+    g.position.set(0, 4.6, -2.6);
+
+    this.shopCanvas = document.createElement('canvas');
+    this.shopCanvas.width = 640;
+    this.shopCanvas.height = 460;
+    this.shopCtx = this.shopCanvas.getContext('2d');
+    this.shopTexture = new THREE.CanvasTexture(this.shopCanvas);
+
+    this.shopPanelMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(10.2, 7.33),
+      new THREE.MeshBasicMaterial({ map: this.shopTexture, transparent: true, side: THREE.DoubleSide })
+    );
+    g.add(this.shopPanelMesh);
+
+    this.shopRects = [];
+    this._shopLastHover = null;
+    this._shopLastData = null;
+    return g;
+  }
+
+  updateShopBoard(data, hovered = null) {
+    this._shopLastData = data;
+    this._shopLastHover = hovered;
+    const { tab, page, items, totalPages, bank, unlocked, equippedId } = data;
+
+    const ctx = this.shopCtx;
+    const w = this.shopCanvas.width;
+    const h = this.shopCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+    this.shopRects = [];
+
+    // Card backdrop
+    ctx.fillStyle = 'rgba(12, 20, 32, 0.96)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = 6;
+    this._roundRect(ctx, 10, 10, w - 20, h - 20, 26);
+    ctx.fill();
+    ctx.stroke();
+
+    // Header
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 30px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('HOLIDAY SHOP', 34, 58);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '800 24px system-ui, sans-serif';
+    ctx.fillText(`GIFTS: ${bank}`, w - 34, 58);
+
+    // Tabs
+    const drawTab = (action, x, y, tw, th, label, active) => {
+      this.shopRects.push({ action, x, y, w: tw, h: th });
+      ctx.fillStyle = active ? '#38bdf8' : 'rgba(255,255,255,0.12)';
+      this._roundRect(ctx, x, y, tw, th, 12);
+      ctx.fill();
+      if (hovered === action) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
+      ctx.fillStyle = active ? '#082032' : '#e2e8f0';
+      ctx.font = '800 18px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, x + tw / 2, y + th / 2 + 6);
+    };
+    drawTab('tab_chars', 34, 78, 276, 44, 'CHARACTERS (10)', tab === 'chars');
+    drawTab('tab_pets', 330, 78, 276, 44, 'PETS (6)', tab === 'pets');
+
+    // 4 visible cards (2x2 grid)
+    items.forEach((item, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const cx = 34 + col * 296;
+      const cy = 138 + row * 124;
+      const cw = 276;
+      const ch = 110;
+      const isOwned = unlocked.includes(item.id);
+      const isEq = equippedId === item.id;
+      const canBuy = bank >= item.price;
+      const action = `item:${item.id}`;
+      this.shopRects.push({ action, x: cx, y: cy, w: cw, h: ch });
+
+      ctx.fillStyle = isEq ? 'rgba(34,197,139,0.22)' : 'rgba(255,255,255,0.08)';
+      this._roundRect(ctx, cx, cy, cw, ch, 14);
+      ctx.fill();
+      ctx.strokeStyle = hovered === action ? '#ffffff' : isEq ? '#22c58b' : 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = hovered === action ? 4 : 2;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.font = '32px system-ui, sans-serif';
+      ctx.fillText(item.icon, cx + 14, cy + 52);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 18px system-ui, sans-serif';
+      ctx.fillText(item.name, cx + 62, cy + 36);
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '500 12px system-ui, sans-serif';
+      ctx.fillText(item.desc.slice(0, 28), cx + 62, cy + 56);
+
+      const pillLabel = isEq
+        ? tab === 'chars' ? 'EQUIPPED' : 'REMOVE'
+        : isOwned
+        ? 'EQUIP'
+        : `BUY · ${item.price}`;
+      ctx.fillStyle = isEq ? '#22c58b' : isOwned ? '#38bdf8' : canBuy ? '#f5b82e' : 'rgba(255,255,255,0.16)';
+      this._roundRect(ctx, cx + 62, cy + 68, 194, 30, 8);
+      ctx.fill();
+      ctx.fillStyle = isEq || isOwned || canBuy ? '#0b1620' : '#94a3b8';
+      ctx.font = '800 14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(pillLabel, cx + 62 + 97, cy + 88);
+    });
+
+    // Footer buttons: < PREV | BACK | NEXT >
+    const drawFoot = (action, x, wBtn, label, fill, color) => {
+      this.shopRects.push({ action, x, y: 392, w: wBtn, h: 46 });
+      ctx.fillStyle = fill;
+      this._roundRect(ctx, x, 392, wBtn, 46, 12);
+      ctx.fill();
+      if (hovered === action) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
+      ctx.fillStyle = color;
+      ctx.font = '800 18px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, x + wBtn / 2, 421);
+    };
+
+    drawFoot('prev', 34, 150, '< PREV', 'rgba(255,255,255,0.14)', '#f8fafc');
+    drawFoot('back', 204, 232, 'BACK', '#f5b82e', '#141921');
+    drawFoot('next', 456, 150, 'NEXT >', 'rgba(255,255,255,0.14)', '#f8fafc');
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`Page ${page + 1} / ${totalPages}`, w / 2, 384);
+
+    this.shopTexture.needsUpdate = true;
+  }
+
+  setShopHover(action) {
+    if (action !== this._shopLastHover && this._shopLastData) {
+      this.updateShopBoard(this._shopLastData, action);
+    }
+  }
+
+  setShopBoardVisible(visible, data = null) {
+    this.shopBoard.visible = visible;
+    if (visible && data) {
+      this.updateShopBoard(data, null);
+    }
+  }
+
+  raycastShop(ray) {
+    if (!this.shopBoard.visible || !ray) return null;
+    this.shopPanelMesh.updateWorldMatrix(true, false);
+    this._raycaster.ray.copy(ray);
+    const hits = this._raycaster.intersectObject(this.shopPanelMesh, false);
+    if (!hits.length || !hits[0].uv) return null;
+
+    const uv = hits[0].uv;
+    const px = uv.x * this.shopCanvas.width;
+    const py = (1 - uv.y) * this.shopCanvas.height;
+    let action = null;
+    for (const r of this.shopRects) {
+      if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
+        action = r.action;
+        break;
+      }
+    }
+    return { hitPoint: hits[0].point.clone(), action };
   }
 
   setGameOverVisible(visible, score = 0, gifts = 0, best = 0, heightLabel = '0 cm') {
     this.gameOverBoard.visible = visible;
     if (visible) {
-      this.updateGameOverBoard(score, gifts, best, heightLabel);
+      this.updateGameOverBoard(score, gifts, best, heightLabel, null);
     }
   }
 

@@ -1,16 +1,16 @@
-import * as THREE from '../vendor/three.module.js?v=12';
+import * as THREE from '../vendor/three.module.js?v=13';
 
 /**
  * Meta Quest 3 WebXR Hand Tracker:
- * - Right hand: direct lateral steering, lift-up to jump, quick downward dip/tap to slide.
- * - Left hand: swing from back to front & point at the road to blast obstacles with Ice Spell!
+ * - Right hand (playing): direct lateral steering, lift-up to jump, quick downward dip/tap to slide.
+ * - Right hand (menus / Game Over / Shop): distant laser ray + glowing dot cursor + pinch-to-click!
+ * - Left hand (playing with Ice Spell): swing back-to-front & point to blast obstacles with lightning!
  */
 export class HandLockedTracker {
   constructor(scene, callbacks = {}) {
     this.scene = scene;
     this.onJump = callbacks.onJump || (() => {});
     this.onSlide = callbacks.onSlide || (() => {});
-    this.onLiftRestart = callbacks.onLiftRestart || (() => {});
     this.onIceCast = callbacks.onIceCast || (() => {});
 
     // Calibration reference (desk center relative to XR local-floor space)
@@ -28,8 +28,17 @@ export class HandLockedTracker {
     this.normX = 0;
     this.relY = 0;
     this.pinching = false;
+    this.pinchClicked = false; // edge-triggered single frame click!
 
-    // Left hand state (swing forward & point to blast obstacles with Ice Spell!)
+    // Menu pointer ray (distant aiming onto 3D Game Over / 3D Shop boards!)
+    this.pointerActive = false;
+    this.pointerOrigin = new THREE.Vector3();
+    this.pointerDir = new THREE.Vector3(0, 0, -1);
+    this.pointerRay = new THREE.Ray(this.pointerOrigin, this.pointerDir);
+    this._rawOrigin = new THREE.Vector3();
+    this._rawDir = new THREE.Vector3();
+
+    // Left hand state (swing forward & point to blast obstacles with Ice Spell)
     this.leftDetected = false;
     this.leftTipPos = new THREE.Vector3();
     this.leftKnucklePos = new THREE.Vector3();
@@ -61,7 +70,7 @@ export class HandLockedTracker {
 
     this.lastPinchMs = 0;
 
-    // Right hand MR cursor
+    // Right hand MR tabletop cursor
     this.markersGroup = new THREE.Group();
     this.markersGroup.visible = false;
 
@@ -81,6 +90,38 @@ export class HandLockedTracker {
         opacity: 0.55
       })
     );
+
+    // Distant Menu Laser Pointer (line + glowing dot reticle on the 3D menu!)
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0, -1)
+    ]);
+    this.pointerLine = new THREE.Line(
+      lineGeo,
+      new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.78 })
+    );
+    this.pointerLine.frustumCulled = false;
+    this.pointerLine.visible = false;
+
+    this.pointerDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.014, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.96 })
+    );
+    this.pointerDot.renderOrder = 999;
+    this.pointerDot.visible = false;
+
+    this.pointerDotHalo = new THREE.Mesh(
+      new THREE.RingGeometry(0.017, 0.025, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        transparent: true,
+        opacity: 0.85
+      })
+    );
+    this.pointerDotHalo.renderOrder = 998;
+    this.pointerDot.add(this.pointerDotHalo);
 
     // Left hand glowing Ice Spell orb + road target reticle
     this.leftIceOrb = new THREE.Mesh(
@@ -103,9 +144,16 @@ export class HandLockedTracker {
     this.leftAimRing.visible = false;
 
     this._dir = new THREE.Vector3();
+    this._quat = new THREE.Quaternion();
 
     this.markersGroup.add(this.cursorMesh, this.anchorRing);
-    this.scene.add(this.markersGroup, this.leftIceOrb, this.leftAimRing);
+    this.scene.add(
+      this.markersGroup,
+      this.pointerLine,
+      this.pointerDot,
+      this.leftIceOrb,
+      this.leftAimRing
+    );
   }
 
   setIceReady(ready) {
@@ -114,6 +162,44 @@ export class HandLockedTracker {
       this.leftIceOrb.visible = false;
       this.leftAimRing.visible = false;
     }
+  }
+
+  updatePointerVisual(hitWorldPoint, isHoveringButton, cameraPos = null) {
+    if (!this.pointerActive) {
+      this.hidePointer();
+      return;
+    }
+
+    const endPt = hitWorldPoint
+      ? hitWorldPoint
+      : this.pointerOrigin.clone().addScaledVector(this.pointerDir, 1.4);
+
+    // Update laser line endpoints
+    const attr = this.pointerLine.geometry.getAttribute('position');
+    attr.setXYZ(0, this.pointerOrigin.x, this.pointerOrigin.y, this.pointerOrigin.z);
+    attr.setXYZ(1, endPt.x, endPt.y, endPt.z);
+    attr.needsUpdate = true;
+    this.pointerLine.visible = true;
+
+    if (hitWorldPoint) {
+      this.pointerDot.visible = true;
+      this.pointerDot.position.copy(hitWorldPoint);
+      if (cameraPos) {
+        this.pointerDot.lookAt(cameraPos);
+      }
+      const dotColor = this.pinching ? 0x22c58b : isHoveringButton ? 0xfacc15 : 0xffffff;
+      this.pointerDot.material.color.setHex(dotColor);
+      this.pointerDotHalo.material.color.setHex(isHoveringButton ? 0xfacc15 : 0x38bdf8);
+      const sc = this.pinching ? 1.35 : isHoveringButton ? 1.18 : 0.9;
+      this.pointerDot.scale.setScalar(sc);
+    } else {
+      this.pointerDot.visible = false;
+    }
+  }
+
+  hidePointer() {
+    this.pointerLine.visible = false;
+    this.pointerDot.visible = false;
   }
 
   requestCalibration() {
@@ -137,11 +223,16 @@ export class HandLockedTracker {
     this.markersGroup.visible = false;
     this.leftIceOrb.visible = false;
     this.leftAimRing.visible = false;
+    this.hidePointer();
     this.handDetected = false;
     this.leftDetected = false;
+    this.pointerActive = false;
   }
 
-  update(frame, refSpace, session, dt, isGameOver = false) {
+  update(frame, refSpace, session, dt, menuMode = false) {
+    this.pinchClicked = false;
+    this.pointerActive = false;
+
     if (!frame || !refSpace || !session) {
       this.hideMarkers();
       return;
@@ -157,8 +248,8 @@ export class HandLockedTracker {
       else if (src.handedness === 'left') leftSource = src;
     }
 
-    // --- LEFT HAND: Swing back-to-front & point to blast Ice Spell! ---
-    if (leftSource) {
+    // --- LEFT HAND (only used for Ice Spell during active gameplay) ---
+    if (leftSource && !menuMode) {
       const lIdx = leftSource.hand.get('index-finger-tip');
       const lKnuckle =
         leftSource.hand.get('index-finger-phalanx-proximal') ||
@@ -177,12 +268,10 @@ export class HandLockedTracker {
         this.leftDetected = true;
         this.leftTipPos.set(p.x, p.y, p.z);
 
-        // Compute pointing ray intersection onto the tabletop board plane
         if (lKnucklePose) {
           const kp = lKnucklePose.transform.position;
           this.leftKnucklePos.set(kp.x, kp.y, kp.z);
           this._dir.subVectors(this.leftTipPos, this.leftKnucklePos).normalize();
-
           const planeY = this.tableY - 0.02;
           if (this._dir.y < -0.06) {
             const t = (planeY - this.leftTipPos.y) / this._dir.y;
@@ -194,7 +283,6 @@ export class HandLockedTracker {
               this.leftAimValid = true;
             }
           } else {
-            // Pointing forward horizontally -> project slightly ahead onto the road
             this.leftAimPoint.set(p.x + this._dir.x * 0.65, planeY, p.z + this._dir.z * 0.65);
             this.leftAimValid = true;
           }
@@ -203,7 +291,7 @@ export class HandLockedTracker {
           this.leftAimValid = true;
         }
 
-        if (this.iceReadyVisual && !isGameOver) {
+        if (this.iceReadyVisual) {
           this.leftIceOrb.visible = true;
           this.leftIceOrb.position.copy(this.leftTipPos);
           this.leftIceOrb.rotation.y += dt * 4.2;
@@ -220,10 +308,7 @@ export class HandLockedTracker {
           this.leftAimRing.visible = false;
         }
 
-        // Back-to-front swing throw (negative Z velocity in WebXR local-floor)
         const swungForward = velZ < -0.52;
-
-        // Also allow pinch as a convenient secondary trigger
         let isLPinch = false;
         if (lThumbPose) {
           const tp = lThumbPose.transform.position;
@@ -234,7 +319,6 @@ export class HandLockedTracker {
 
         if (
           this.iceReadyVisual &&
-          !isGameOver &&
           (swungForward || lPinchEdge) &&
           nowMs - this.lastIceCastMs > 450
         ) {
@@ -257,18 +341,20 @@ export class HandLockedTracker {
     if (!steerSource) {
       this.handDetected = false;
       this.markersGroup.visible = false;
+      this.hidePointer();
       return;
     }
 
     const indexTipSpace = steerSource.hand.get('index-finger-tip');
     const thumbTipSpace = steerSource.hand.get('thumb-tip');
+    const wristSpace = steerSource.hand.get('wrist');
     const midMetaSpace =
-      steerSource.hand.get('middle-finger-metacarpal') ||
-      steerSource.hand.get('wrist');
+      steerSource.hand.get('middle-finger-metacarpal') || wristSpace;
 
     if (!indexTipSpace) {
       this.handDetected = false;
       this.markersGroup.visible = false;
+      this.hidePointer();
       return;
     }
 
@@ -279,6 +365,7 @@ export class HandLockedTracker {
     if (!indexPose) {
       this.handDetected = false;
       this.markersGroup.visible = false;
+      this.hidePointer();
       return;
     }
 
@@ -299,6 +386,52 @@ export class HandLockedTracker {
       this.handPos.copy(this.tipPos);
     }
 
+    // Compute pinch edge (used for clicking buttons on 3D Game Over / Shop menus!)
+    let isPinchNow = false;
+    if (thumbPose) {
+      const tp = thumbPose.transform.position;
+      const dist = Math.hypot(ip.x - tp.x, ip.y - tp.y, ip.z - tp.z);
+      isPinchNow = dist < 0.032; // Slightly generous so clicking feels super crisp!
+    }
+    if (isPinchNow && !this.pinching && nowMs - this.lastPinchMs > 280) {
+      this.pinchClicked = true;
+      this.lastPinchMs = nowMs;
+    }
+    this.pinching = isPinchNow;
+
+    // --- MENU MODE: Build smooth distant laser pointer ray (hide tabletop ring!) ---
+    if (menuMode) {
+      this.markersGroup.visible = false;
+      const rayPose = steerSource.targetRaySpace
+        ? frame.getPose(steerSource.targetRaySpace, refSpace)
+        : null;
+
+      if (rayPose) {
+        const rp = rayPose.transform.position;
+        const ro = rayPose.transform.orientation;
+        this._rawOrigin.set(rp.x, rp.y, rp.z);
+        this._quat.set(ro.x, ro.y, ro.z, ro.w);
+        this._rawDir.set(0, 0, -1).applyQuaternion(this._quat).normalize();
+      } else if (palmPose) {
+        const pp = palmPose.transform.position;
+        this._rawOrigin.set(pp.x, pp.y, pp.z);
+        this._rawDir.copy(this.tipPos).sub(this._rawOrigin).normalize();
+      } else {
+        this._rawOrigin.copy(this.tipPos);
+        this._rawDir.set(0, 0, -1);
+      }
+
+      if (!this.pointerActive) {
+        this.pointerOrigin.lerp(this._rawOrigin, Math.min(1, dt * 16));
+        this.pointerDir.lerp(this._rawDir, Math.min(1, dt * 14)).normalize();
+      }
+      this.pointerRay.set(this.pointerOrigin, this.pointerDir);
+      this.pointerActive = true;
+      return;
+    }
+
+    // --- GAMEPLAY MODE: Hide menu laser, show tabletop steering cursor ---
+    this.hidePointer();
     this.markersGroup.visible = true;
     this.cursorMesh.position.copy(this.tipPos);
 
@@ -339,25 +472,6 @@ export class HandLockedTracker {
     const tappedDown =
       this.relY < this.slideDepth ||
       (velY < -0.22 && this.relY < 0.015);
-
-    let isPinchNow = false;
-    if (thumbPose) {
-      const tp = thumbPose.transform.position;
-      const dist = Math.hypot(ip.x - tp.x, ip.y - tp.y, ip.z - tp.z);
-      isPinchNow = dist < 0.026;
-    }
-    const pinchEdge = isPinchNow && !this.pinching && nowMs - this.lastPinchMs > 400;
-    this.pinching = isPinchNow;
-
-    if (isGameOver) {
-      if ((lifted && this.jumpArmed && nowMs - this.lastJumpMs > 450) || pinchEdge) {
-        this.jumpArmed = false;
-        this.lastJumpMs = nowMs;
-        this.lastPinchMs = nowMs;
-        this.onLiftRestart();
-      }
-      return;
-    }
 
     if (this.jumpArmed && lifted && nowMs - this.lastJumpMs > this.jumpCooldownMs) {
       this.jumpArmed = false;
