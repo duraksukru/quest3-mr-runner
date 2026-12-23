@@ -11,7 +11,7 @@
     />
     <meta
       name="description"
-      content="A cozy snowy Christmas tabletop mixed reality runner for Meta Quest 3 with hand-locked steering, jump & slide, Ice Spell, 5s Slow-Mo, reindeer, gifts, and chill Christmas music."
+      content="A cozy snowy Christmas tabletop mixed reality runner for Meta Quest 3 with 10 characters, 6 pets, Holiday Shop, Ice Spell, Slow-Mo Clock, and chill Christmas music."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,7 +19,7 @@
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./css/style.css?v=11" />
+    <link rel="stylesheet" href="./css/style.css?v=12" />
   </head>
   <body>
     <div id="canvas-host" aria-label="3D Christmas Tabletop Mixed Reality Scene"></div>
@@ -99,8 +99,8 @@
         <div class="card">
           <h1>Santa's Tabletop MR</h1>
           <p class="subtitle">
-            A cozy snowy Christmas village right on your table. Collect gifts, grab Ice Spells for
-            your left hand, and trigger 5s Slow-Mo!
+            Run through a snowy village, toss gifts into cozy cottages, and unlock 10 festive
+            characters &amp; 6 cute pets!
           </p>
           <div id="xr-status-badge" class="status-badge">Checking WebXR...</div>
 
@@ -123,7 +123,7 @@
               <span class="guide-key">Swing &amp; point forward (F)</span>
             </div>
             <div class="guide-item">
-              <span>Slow Motion (5 sec)</span>
+              <span>Slow Motion (1500+ score)</span>
               <span class="guide-key">Golden Clock</span>
             </div>
           </div>
@@ -132,9 +132,10 @@
             <button id="btn-start-xr" class="btn-primary hidden" type="button">
               Play in MR (Quest 3)
             </button>
-            <button id="btn-start-demo" class="btn-secondary" type="button">
-              Play Preview
-            </button>
+            <div class="btn-row-2">
+              <button id="btn-start-demo" class="btn-secondary" type="button">Play Preview</button>
+              <button id="btn-open-shop-start" class="btn-shop" type="button">Shop</button>
+            </div>
           </div>
         </div>
       </section>
@@ -152,7 +153,7 @@
             </div>
             <div class="summary-cell">
               <span class="stat-label">Gifts</span>
-              <span id="final-gifts" class="val" style="color: #f5b82e">0</span>
+              <span id="final-gifts" class="val" style="color: #f5b82e; font-size: 16px">0</span>
             </div>
             <div class="summary-cell">
               <span class="stat-label">Distance</span>
@@ -173,13 +174,39 @@
             </div>
           </div>
 
-          <div class="btn-group">
+          <div class="btn-row-2">
             <button id="btn-restart" class="btn-primary" type="button">Play Again</button>
+            <button id="btn-open-shop-over" class="btn-shop" type="button">Shop</button>
           </div>
+        </div>
+      </section>
+
+      <!-- Holiday Shop Modal -->
+      <section id="shop-screen" class="modal-backdrop hidden">
+        <div class="card shop-modal">
+          <div class="shop-header">
+            <div>
+              <h2>Holiday Shop</h2>
+              <p class="subtitle" style="margin-top: 2px">Unlock new runners &amp; mini pets</p>
+            </div>
+            <div class="shop-bank">
+              <span>🎁</span>
+              <span id="shop-bank-val">0</span>
+            </div>
+          </div>
+
+          <div class="shop-tabs">
+            <button id="tab-chars" class="shop-tab active" type="button">Characters (10)</button>
+            <button id="tab-pets" class="shop-tab" type="button">Pets (6)</button>
+          </div>
+
+          <div id="shop-grid" class="shop-grid"></div>
+
+          <button id="btn-close-shop" class="btn-secondary" type="button">Back</button>
         </div>
       </section>
     </div>
 
-    <script type="module" src="./js/main.js?v=11"></script>
+    <script type="module" src="./js/main.js?v=12"></script>
   </body>
 </html>

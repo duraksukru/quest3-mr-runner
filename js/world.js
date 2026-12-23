@@ -1,4 +1,5 @@
-import * as THREE from '../vendor/three.module.js?v=11';
+import * as THREE from '../vendor/three.module.js?v=12';
+import { buildCharacterMesh, buildPetMesh } from './catalog.js?v=12';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -111,11 +112,14 @@ export class ChristmasBoardWorld {
     this.geos.heart = this.buildHeartGeometry();
     this.mats.heart = new THREE.MeshBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: 1 });
 
-    // World chunks, pools, and runner
+    // World chunks, pools, runner & companion pet
     this.chunks = [];
     this.particlePool = [];
-    this.runner = this.buildSantaRunner();
+    this.characterId = 'classic_santa';
+    this.petId = null;
+    this.runner = buildCharacterMesh(THREE, this.mats, this.characterId);
     this.root.add(this.runner);
+    this.pet = null;
 
     const shadowGeo = new THREE.CircleGeometry(0.56, 12);
     shadowGeo.rotateX(-Math.PI / 2);
@@ -481,41 +485,78 @@ export class ChristmasBoardWorld {
     return g;
   }
 
+  setCharacter(id) {
+    this.characterId = id || 'classic_santa';
+    const prevPos = this.runner.position.clone();
+    const prevRot = this.runner.rotation.clone();
+    this.root.remove(this.runner);
+    this.runner = buildCharacterMesh(THREE, this.mats, this.characterId);
+    this.runner.position.copy(prevPos);
+    this.runner.rotation.copy(prevRot);
+    this.root.add(this.runner);
+  }
+
+  setPet(id) {
+    this.petId = id || null;
+    if (this.pet) {
+      this.root.remove(this.pet);
+      this.pet = null;
+    }
+    if (this.petId) {
+      this.pet = buildPetMesh(THREE, this.mats, this.petId);
+      if (this.pet) {
+        this.pet.position.set(this.runnerState.x + 1.15, 0, 0.35);
+        this.root.add(this.pet);
+      }
+    }
+  }
+
   buildGameOverBoard() {
     const g = new THREE.Group();
-    g.position.set(0, 4.2, -3.2);
+    g.position.set(0, 4.4, -3.2);
 
     this.goCanvas = document.createElement('canvas');
     this.goCanvas.width = 512;
-    this.goCanvas.height = 320;
+    this.goCanvas.height = 384;
     this.goCtx = this.goCanvas.getContext('2d');
     this.goTexture = new THREE.CanvasTexture(this.goCanvas);
 
     const panel = new THREE.Mesh(
-      new THREE.PlaneGeometry(8.2, 5.1),
+      new THREE.PlaneGeometry(8.6, 6.45),
       new THREE.MeshBasicMaterial({ map: this.goTexture, transparent: true })
     );
     g.add(panel);
 
-    // Invisible larger hit box for poking the 3D PLAY AGAIN button with a hand
-    this.restartBtnMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(5.6, 1.5, 1.4),
-      new THREE.MeshBasicMaterial({ visible: false })
-    );
-    this.restartBtnMesh.position.set(0, -1.35, 0.35);
-    g.add(this.restartBtnMesh);
+    const mkHit = (w, h, x, y, action) => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, 1.6),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      m.position.set(x, y, 0.35);
+      m.userData.action = action;
+      g.add(m);
+      return m;
+    };
 
-    this.updateGameOverBoard(0, 0, 0);
+    // Hitboxes matched to canvas button layout
+    this.goButtons = [
+      mkHit(3.8, 1.25, -2.0, -0.85, 'restart'),
+      mkHit(3.2, 1.25, 2.05, -0.85, 'shop'),
+      mkHit(2.3, 1.05, -2.35, -2.1, 'height_down'),
+      mkHit(2.3, 1.05, 2.35, -2.1, 'height_up')
+    ];
+    this.restartBtnMesh = this.goButtons[0];
+
+    this.updateGameOverBoard(0, 0, 0, '0 cm');
     return g;
   }
 
-  updateGameOverBoard(score, gifts, best) {
+  updateGameOverBoard(score, gifts, best, heightLabel = '0 cm') {
     const ctx = this.goCtx;
     const w = this.goCanvas.width;
     const h = this.goCanvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Helper for universal rounded rectangles (no ctx.roundRect dependency)
     const roundRect = (x, y, rw, rh, r) => {
       ctx.beginPath();
       ctx.moveTo(x + r, y);
@@ -530,7 +571,6 @@ export class ChristmasBoardWorld {
       ctx.closePath();
     };
 
-    // Rounded dark winter glass card
     ctx.fillStyle = 'rgba(15, 25, 38, 0.94)';
     ctx.strokeStyle = 'rgba(255, 209, 102, 0.9)';
     ctx.lineWidth = 6;
@@ -538,57 +578,87 @@ export class ChristmasBoardWorld {
     ctx.fill();
     ctx.stroke();
 
-    // Title
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 46px system-ui, sans-serif';
+    ctx.font = '800 44px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('GAME OVER', w / 2, 78);
+    ctx.fillText('GAME OVER', w / 2, 74);
 
-    // Stats row
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '600 18px system-ui, sans-serif';
-    ctx.fillText('SCORE', 118, 126);
-    ctx.fillText('GIFTS', w / 2, 126);
-    ctx.fillText('BEST', w - 118, 126);
+    ctx.fillText('SCORE', 112, 120);
+    ctx.fillText('GIFTS', w / 2, 120);
+    ctx.fillText('BEST', w - 112, 120);
 
     ctx.fillStyle = '#f8fafc';
     ctx.font = '800 34px system-ui, sans-serif';
-    ctx.fillText(String(score), 118, 166);
+    ctx.fillText(String(score), 112, 160);
     ctx.fillStyle = '#ffd166';
-    ctx.fillText(String(gifts), w / 2, 166);
+    ctx.fillText(String(gifts), w / 2, 160);
     ctx.fillStyle = '#6ee7b7';
-    ctx.fillText(String(best), w - 118, 166);
+    ctx.fillText(String(best), w - 112, 160);
 
-    // PLAY AGAIN button
+    // PLAY AGAIN button (left)
     ctx.fillStyle = '#f5b82e';
-    roundRect(86, 198, w - 172, 68, 18);
+    roundRect(36, 192, 232, 68, 16);
     ctx.fill();
-
     ctx.fillStyle = '#141921';
-    ctx.font = '800 30px system-ui, sans-serif';
-    ctx.fillText('PLAY AGAIN', w / 2, 243);
+    ctx.font = '800 26px system-ui, sans-serif';
+    ctx.fillText('PLAY AGAIN', 152, 236);
 
-    // Gesture hint
+    // SHOP button (right)
+    ctx.fillStyle = '#38bdf8';
+    roundRect(284, 192, 192, 68, 16);
+    ctx.fill();
+    ctx.fillStyle = '#082032';
+    ctx.font = '800 26px system-ui, sans-serif';
+    ctx.fillText('SHOP', 380, 236);
+
+    // HEIGHT row
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    roundRect(36, 278, 134, 52, 12);
+    ctx.fill();
+    roundRect(342, 278, 134, 52, 12);
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 22px system-ui, sans-serif';
+    ctx.fillText('− DOWN', 103, 312);
+    ctx.fillText('+ UP', 409, 312);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '700 20px system-ui, sans-serif';
+    ctx.fillText(`HT: ${heightLabel}`, w / 2, 312);
+
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = '600 16px system-ui, sans-serif';
-    ctx.fillText('Raise hand, pinch, or tap button to restart', w / 2, 290);
+    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.fillText('Tap button, raise hand, or pinch to restart', w / 2, 354);
 
     this.goTexture.needsUpdate = true;
+  }
+
+  getGameOverActionAt(worldPos) {
+    if (!this.gameOverBoard.visible || !worldPos) return null;
+    for (const btn of this.goButtons) {
+      btn.updateWorldMatrix(true, false);
+      const box = new THREE.Box3().setFromObject(btn);
+      box.expandByScalar(0.05);
+      if (box.containsPoint(worldPos)) {
+        return btn.userData.action;
+      }
+    }
+    return null;
   }
 
   getRestartButtonWorldBox() {
     if (!this.gameOverBoard.visible) return null;
     this.restartBtnMesh.updateWorldMatrix(true, false);
     const box = new THREE.Box3().setFromObject(this.restartBtnMesh);
-    // Slightly generous padding for effortless hand-tap in MR
     box.expandByScalar(0.06);
     return box;
   }
 
-  setGameOverVisible(visible, score = 0, gifts = 0, best = 0) {
+  setGameOverVisible(visible, score = 0, gifts = 0, best = 0, heightLabel = '0 cm') {
     this.gameOverBoard.visible = visible;
     if (visible) {
-      this.updateGameOverBoard(score, gifts, best);
+      this.updateGameOverBoard(score, gifts, best, heightLabel);
     }
   }
 
@@ -1545,6 +1615,28 @@ export class ChristmasBoardWorld {
       rightLeg.rotation.x *= 0.82;
       leftArm.rotation.x *= 0.82;
       rightArm.rotation.x *= 0.82;
+    }
+
+    // Companion pet running / hopping / flapping right beside our hero!
+    if (this.pet) {
+      const targetPetX = this.runnerState.x > 1.2 ? this.runnerState.x - 1.15 : this.runnerState.x + 1.15;
+      this.pet.position.x += (targetPetX - this.pet.position.x) * Math.min(1, dt * 8);
+      this.pet.position.z = 0.42;
+      const petT = performance.now() * 0.009;
+      const hop = playing ? Math.abs(Math.sin(petT)) * 0.24 : Math.abs(Math.sin(petT * 0.45)) * 0.08;
+      const isFlyer = this.petId === 'bird';
+      this.pet.position.y = this.runnerState.y * 0.85 + hop + (isFlyer ? 0.45 : 0);
+      if (this.pet.userData.wings && this.pet.userData.wings.length) {
+        const flap = Math.sin(petT * 1.9) * (isFlyer ? 0.72 : 0.35);
+        for (const w of this.pet.userData.wings) {
+          w.mesh.rotation.z = w.side * flap;
+        }
+      }
+      if (this.pet.userData.legs && this.pet.userData.legs.length) {
+        this.pet.userData.legs.forEach((leg, idx) => {
+          leg.rotation.x = Math.sin(petT * 1.8 + idx * Math.PI) * 0.55;
+        });
+      }
     }
 
     // Animate gifts, power-ups, reindeer bobbing & collisions

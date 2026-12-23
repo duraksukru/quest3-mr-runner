@@ -1,10 +1,42 @@
-import * as THREE from '../vendor/three.module.js?v=11';
-import { ChristmasBoardWorld } from './world.js?v=11';
-import { HandLockedTracker } from './handTracker.js?v=11';
-import { SoundFX } from './audio.js?v=11';
+import * as THREE from '../vendor/three.module.js?v=12';
+import { ChristmasBoardWorld } from './world.js?v=12';
+import { HandLockedTracker } from './handTracker.js?v=12';
+import { SoundFX } from './audio.js?v=12';
+import { CHARACTERS, PETS } from './catalog.js?v=12';
 
 const STORAGE_BEST_KEY = 'santa_tabletop_mr_best';
 const STORAGE_HEIGHT_KEY = 'santa_tabletop_mr_height_offset';
+const STORAGE_WALLET_KEY = 'santa_tabletop_mr_wallet_v1';
+
+function loadWallet() {
+  try {
+    const raw = localStorage.getItem(STORAGE_WALLET_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        gifts: Number(parsed.gifts || 0),
+        unlockedChars: Array.isArray(parsed.unlockedChars) ? parsed.unlockedChars : ['classic_santa'],
+        unlockedPets: Array.isArray(parsed.unlockedPets) ? parsed.unlockedPets : [],
+        selectedChar: parsed.selectedChar || 'classic_santa',
+        selectedPet: parsed.selectedPet || null
+      };
+    }
+  } catch {}
+  return {
+    gifts: 0,
+    unlockedChars: ['classic_santa'],
+    unlockedPets: [],
+    selectedChar: 'classic_santa',
+    selectedPet: null
+  };
+}
+
+const wallet = loadWallet();
+function saveWallet() {
+  try {
+    localStorage.setItem(STORAGE_WALLET_KEY, JSON.stringify(wallet));
+  } catch {}
+}
 
 const state = {
   phase: 'ready', // 'ready' | 'playing' | 'gameover'
@@ -16,14 +48,20 @@ const state = {
   score: 0,
   gifts: 0,
   bestScore: Number(localStorage.getItem(STORAGE_BEST_KEY) || 0),
-  heightOffset: Number(localStorage.getItem(STORAGE_HEIGHT_KEY) || 0), // meters (-0.40 .. +0.40)
+  heightOffset: Number(localStorage.getItem(STORAGE_HEIGHT_KEY) || 0),
   speed: 0,
   maxSpeed: 21,
   gameOverAtMs: 0,
+  last3DBtnMs: 0,
+
+  // Shop state
+  shopOpen: false,
+  shopReturnPhase: 'ready',
+  shopTab: 'chars', // 'chars' | 'pets'
 
   // Power-ups
   iceCharges: 0,
-  slowMoTimer: 0 // seconds remaining (5.0s max)
+  slowMoTimer: 0
 };
 
 const dom = {
@@ -31,10 +69,19 @@ const dom = {
   overlay: document.getElementById('mr-overlay'),
   startScreen: document.getElementById('start-screen'),
   gameOverScreen: document.getElementById('gameover-screen'),
+  shopScreen: document.getElementById('shop-screen'),
   hud: document.getElementById('hud'),
 
   btnStartXR: document.getElementById('btn-start-xr'),
   btnStartDemo: document.getElementById('btn-start-demo'),
+  btnOpenShopStart: document.getElementById('btn-open-shop-start'),
+  btnOpenShopOver: document.getElementById('btn-open-shop-over'),
+  btnCloseShop: document.getElementById('btn-close-shop'),
+  tabChars: document.getElementById('tab-chars'),
+  tabPets: document.getElementById('tab-pets'),
+  shopGrid: document.getElementById('shop-grid'),
+  shopBankVal: document.getElementById('shop-bank-val'),
+
   btnRestart: document.getElementById('btn-restart'),
   btnCalibrate: document.getElementById('btn-calibrate'),
   btnMusic: document.getElementById('btn-music'),
@@ -115,24 +162,30 @@ camera.position.set(0, 13.5, 18.5);
 camera.lookAt(0, 1.0, -9.5);
 
 const world = new ChristmasBoardWorld(scene);
+world.setCharacter(wallet.selectedChar);
+world.setPet(wallet.selectedPet);
 world.applyPlacement('preview');
 
 const sound = new SoundFX();
 
 const handTracker = new HandLockedTracker(scene, {
   onJump: () => {
-    if (state.phase === 'playing') performJump();
+    if (state.phase === 'playing' && !state.shopOpen) performJump();
   },
   onSlide: () => {
-    if (state.phase === 'playing') performSlide();
+    if (state.phase === 'playing' && !state.shopOpen) performSlide();
   },
   onIceCast: (leftTipWorldPos) => {
-    if (state.phase === 'playing' && state.iceCharges > 0) {
+    if (state.phase === 'playing' && !state.shopOpen && state.iceCharges > 0) {
       castIceSpell(leftTipWorldPos);
     }
   },
   onLiftRestart: () => {
-    if (state.phase === 'gameover' && performance.now() - state.gameOverAtMs > 850) {
+    if (
+      state.phase === 'gameover' &&
+      !state.shopOpen &&
+      performance.now() - state.gameOverAtMs > 850
+    ) {
       sound.playButton();
       startGame();
     }
@@ -141,17 +194,141 @@ const handTracker = new HandLockedTracker(scene, {
 
 document.body.classList.add('preview-mode');
 
-// --- Actions ---
-function performJump() {
-  if (world.triggerJump()) {
-    sound.playJump();
+// --- Helper Labels ---
+function getHeightLabel() {
+  const cm = Math.round(state.heightOffset * 100);
+  return cm === 0 ? '0 cm' : cm > 0 ? `+${cm} cm` : `${cm} cm`;
+}
+
+function updateHeightLabels() {
+  const label = getHeightLabel();
+  if (dom.heightValStart) dom.heightValStart.textContent = label;
+  if (dom.heightValOver) dom.heightValOver.textContent = label;
+  if (state.phase === 'gameover') {
+    world.setGameOverVisible(true, Math.floor(state.score), state.gifts, state.bestScore, label);
   }
 }
 
-function performSlide() {
-  if (world.triggerSlide()) {
-    sound.playSlide();
+// --- Shop Logic ---
+function openShop() {
+  sound.playButton();
+  state.shopOpen = true;
+  state.shopReturnPhase = state.phase;
+  dom.startScreen.classList.add('hidden');
+  dom.gameOverScreen.classList.add('hidden');
+  dom.shopScreen.classList.remove('hidden');
+  world.setGameOverVisible(false);
+  renderShop();
+}
+
+function closeShop() {
+  sound.playButton();
+  state.shopOpen = false;
+  dom.shopScreen.classList.add('hidden');
+  if (state.shopReturnPhase === 'gameover') {
+    dom.gameOverScreen.classList.remove('hidden');
+    world.setGameOverVisible(
+      true,
+      Math.floor(state.score),
+      state.gifts,
+      state.bestScore,
+      getHeightLabel()
+    );
+  } else if (state.shopReturnPhase === 'ready') {
+    dom.startScreen.classList.remove('hidden');
   }
+}
+
+function renderShop() {
+  dom.shopBankVal.textContent = String(wallet.gifts);
+  dom.tabChars.classList.toggle('active', state.shopTab === 'chars');
+  dom.tabPets.classList.toggle('active', state.shopTab === 'pets');
+
+  const items = state.shopTab === 'chars' ? CHARACTERS : PETS;
+  dom.shopGrid.innerHTML = '';
+
+  for (const item of items) {
+    const isChar = state.shopTab === 'chars';
+    const owned = isChar
+      ? wallet.unlockedChars.includes(item.id)
+      : wallet.unlockedPets.includes(item.id);
+    const equipped = isChar
+      ? wallet.selectedChar === item.id
+      : wallet.selectedPet === item.id;
+    const canAfford = wallet.gifts >= item.price;
+
+    const card = document.createElement('div');
+    card.className = `shop-card${equipped ? ' equipped' : ''}`;
+
+    const btnLabel = equipped
+      ? isChar
+        ? 'Equipped'
+        : 'Remove Pet'
+      : owned
+      ? 'Equip'
+      : `🎁 ${item.price}`;
+
+    card.innerHTML = `
+      <div class="shop-icon">${item.icon}</div>
+      <div class="shop-name">${item.name}</div>
+      <div class="shop-desc">${item.desc}</div>
+      <button type="button" class="shop-btn ${
+        equipped ? 'is-equipped' : owned ? 'is-owned' : canAfford ? 'can-buy' : 'is-locked'
+      }">${btnLabel}</button>
+    `;
+
+    const btn = card.querySelector('button');
+    btn.addEventListener('click', () => {
+      if (isChar) {
+        if (owned) {
+          wallet.selectedChar = item.id;
+          world.setCharacter(item.id);
+          sound.playButton();
+        } else if (canAfford) {
+          wallet.gifts -= item.price;
+          wallet.unlockedChars.push(item.id);
+          wallet.selectedChar = item.id;
+          world.setCharacter(item.id);
+          sound.playPowerup();
+        } else {
+          sound.playCrash();
+          return;
+        }
+      } else {
+        if (equipped) {
+          wallet.selectedPet = null;
+          world.setPet(null);
+          sound.playButton();
+        } else if (owned) {
+          wallet.selectedPet = item.id;
+          world.setPet(item.id);
+          sound.playButton();
+        } else if (canAfford) {
+          wallet.gifts -= item.price;
+          wallet.unlockedPets.push(item.id);
+          wallet.selectedPet = item.id;
+          world.setPet(item.id);
+          sound.playPowerup();
+        } else {
+          sound.playCrash();
+          return;
+        }
+      }
+      saveWallet();
+      renderShop();
+    });
+
+    dom.shopGrid.appendChild(card);
+  }
+}
+
+// --- Actions ---
+function performJump() {
+  if (world.triggerJump()) sound.playJump();
+}
+
+function performSlide() {
+  if (world.triggerSlide()) sound.playSlide();
 }
 
 function castIceSpell(worldPos = null) {
@@ -160,9 +337,7 @@ function castIceSpell(worldPos = null) {
   handTracker.setIceReady(state.iceCharges > 0);
   const shattered = world.castIceSpellAt(worldPos);
   sound.playIceBlast();
-  if (shattered > 0) {
-    state.score += shattered * 25;
-  }
+  if (shattered > 0) state.score += shattered * 25;
   updatePowerupHUD();
 }
 
@@ -176,13 +351,6 @@ function adjustHeight(deltaMeters) {
   sound.playButton();
   updateHeightLabels();
   applyXRPlacement();
-}
-
-function updateHeightLabels() {
-  const cm = Math.round(state.heightOffset * 100);
-  const label = cm === 0 ? '0 cm' : cm > 0 ? `+${cm} cm` : `${cm} cm`;
-  if (dom.heightValStart) dom.heightValStart.textContent = label;
-  if (dom.heightValOver) dom.heightValOver.textContent = label;
 }
 
 function updatePowerupHUD() {
@@ -207,7 +375,10 @@ function updateLaneDots(lane) {
 function startGame() {
   sound.ensureContext();
   sound.startMusic();
+  state.shopOpen = false;
   world.reset();
+  world.setCharacter(wallet.selectedChar);
+  world.setPet(wallet.selectedPet);
 
   state.phase = 'playing';
   state.score = 0;
@@ -219,10 +390,9 @@ function startGame() {
 
   dom.startScreen.classList.add('hidden');
   dom.gameOverScreen.classList.add('hidden');
+  dom.shopScreen.classList.add('hidden');
   dom.hud.classList.remove('hidden');
-  if (!state.xrActive) {
-    dom.touchPad.classList.remove('hidden');
-  }
+  if (!state.xrActive) dom.touchPad.classList.remove('hidden');
   updateLaneDots(0);
   updatePowerupHUD();
   updateHUD();
@@ -235,6 +405,7 @@ function endGame(obsType) {
   state.slowMoTimer = 0;
   state.gameOverAtMs = performance.now();
   handTracker.setIceReady(false);
+  saveWallet();
   sound.playCrash();
 
   const totalScore = Math.floor(state.score);
@@ -243,10 +414,11 @@ function endGame(obsType) {
     localStorage.setItem(STORAGE_BEST_KEY, String(state.bestScore));
   }
 
-  world.setGameOverVisible(true, totalScore, state.gifts, state.bestScore);
+  const hLabel = getHeightLabel();
+  world.setGameOverVisible(true, totalScore, state.gifts, state.bestScore, hLabel);
 
   dom.finalScore.textContent = totalScore.toLocaleString('en-US');
-  dom.finalGifts.textContent = state.gifts.toLocaleString('en-US');
+  dom.finalGifts.textContent = `${state.gifts} (Bank: ${wallet.gifts})`;
   dom.finalDist.textContent = `${Math.floor(world.distance)} m`;
   dom.finalBest.textContent = state.bestScore.toLocaleString('en-US');
   dom.bestVal.textContent = state.bestScore.toLocaleString('en-US');
@@ -266,7 +438,7 @@ function endGame(obsType) {
 
 function updateHUD() {
   dom.scoreVal.textContent = Math.floor(state.score).toLocaleString('en-US');
-  dom.giftVal.textContent = String(state.gifts);
+  dom.giftVal.textContent = String(wallet.gifts);
   dom.distVal.textContent = `${Math.floor(world.distance)} m`;
   dom.bestVal.textContent = state.bestScore.toLocaleString('en-US');
 
@@ -393,6 +565,18 @@ dom.btnRestart.addEventListener('click', () => {
   startGame();
 });
 
+dom.btnOpenShopStart.addEventListener('click', openShop);
+dom.btnOpenShopOver.addEventListener('click', openShop);
+dom.btnCloseShop.addEventListener('click', closeShop);
+dom.tabChars.addEventListener('click', () => {
+  state.shopTab = 'chars';
+  renderShop();
+});
+dom.tabPets.addEventListener('click', () => {
+  state.shopTab = 'pets';
+  renderShop();
+});
+
 dom.btnCalibrate.addEventListener('click', () => {
   sound.playButton();
   if (handTracker.calibrateImmediate()) applyXRPlacement();
@@ -410,7 +594,6 @@ dom.btnExitXR.addEventListener('click', () => {
   if (state.xrSession) state.xrSession.end();
 });
 
-// Board height adjustment buttons (Start Screen + Game Over)
 dom.heightDownStart.addEventListener('click', () => adjustHeight(-0.04));
 dom.heightUpStart.addEventListener('click', () => adjustHeight(0.04));
 dom.heightDownOver.addEventListener('click', () => adjustHeight(-0.04));
@@ -435,7 +618,6 @@ dom.btnSlide.addEventListener('pointerdown', (e) => {
   if (state.phase === 'playing') performSlide();
 });
 
-// Keyboard preview controls
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
@@ -444,13 +626,13 @@ window.addEventListener('keydown', (e) => {
     world.setRunnerLane(world.runnerState.lane + 1);
   } else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
     e.preventDefault();
-    if (state.phase === 'playing') performJump();
-    else startGame();
+    if (state.phase === 'playing' && !state.shopOpen) performJump();
+    else if (!state.shopOpen) startGame();
   } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
     e.preventDefault();
-    if (state.phase === 'playing') performSlide();
+    if (state.phase === 'playing' && !state.shopOpen) performSlide();
   } else if (e.code === 'KeyF' || e.code === 'KeyQ') {
-    if (state.phase === 'playing') castIceSpell(null);
+    if (state.phase === 'playing' && !state.shopOpen) castIceSpell(null);
   }
 });
 
@@ -468,7 +650,6 @@ renderer.setAnimationLoop((now, frame) => {
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
-  // Slow-motion countdown (5 seconds at gentler 68% speed)
   let timeScale = 1.0;
   if (state.slowMoTimer > 0 && state.phase === 'playing') {
     state.slowMoTimer = Math.max(0, state.slowMoTimer - dt);
@@ -477,23 +658,40 @@ renderer.setAnimationLoop((now, frame) => {
 
   if (state.xrActive && frame && state.xrRefSpace && state.xrSession) {
     const wasCalibrated = handTracker.calibrated;
-    handTracker.update(frame, state.xrRefSpace, state.xrSession, dt, state.phase === 'gameover');
+    handTracker.update(
+      frame,
+      state.xrRefSpace,
+      state.xrSession,
+      dt,
+      state.phase === 'gameover' && !state.shopOpen
+    );
 
     if (!wasCalibrated && handTracker.calibrated) {
       applyXRPlacement();
     }
-    if (state.phase === 'playing' && handTracker.handDetected && handTracker.calibrated) {
+    if (state.phase === 'playing' && !state.shopOpen && handTracker.handDetected && handTracker.calibrated) {
       world.setTargetNormX(handTracker.normX);
     }
     if (
       state.phase === 'gameover' &&
+      !state.shopOpen &&
       handTracker.handDetected &&
-      performance.now() - state.gameOverAtMs > 700
+      now - state.gameOverAtMs > 700 &&
+      now - state.last3DBtnMs > 380
     ) {
-      const btnBox = world.getRestartButtonWorldBox();
-      if (btnBox && btnBox.containsPoint(handTracker.tipPos)) {
-        sound.playButton();
-        startGame();
+      const action = world.getGameOverActionAt(handTracker.tipPos);
+      if (action) {
+        state.last3DBtnMs = now;
+        if (action === 'restart') {
+          sound.playButton();
+          startGame();
+        } else if (action === 'shop') {
+          openShop();
+        } else if (action === 'height_down') {
+          adjustHeight(-0.04);
+        } else if (action === 'height_up') {
+          adjustHeight(0.04);
+        }
       }
     }
   }
@@ -515,6 +713,7 @@ renderer.setAnimationLoop((now, frame) => {
     state.phase === 'playing',
     () => {
       state.gifts += 1;
+      wallet.gifts += 1;
       state.score += 15;
       sound.playGift();
     },
