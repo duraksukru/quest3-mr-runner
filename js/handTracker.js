@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=10';
+import * as THREE from '../vendor/three.module.js?v=11';
 
 /**
  * Meta Quest 3 WebXR Hand Tracker:

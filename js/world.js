@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=10';
+import * as THREE from '../vendor/three.module.js?v=11';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -100,12 +100,16 @@ export class ChristmasBoardWorld {
     this.snowSystem = this.buildFallingSnow();
     this.root.add(this.snowSystem);
 
-    // Aurora Borealis (Northern Lights) curtains in the distance
-    this.aurora = this.buildAurora();
-    this.root.add(this.aurora);
-
     // Active sky-lightning strikes for Ice Spell
     this.lightningBolts = [];
+
+    // Active gifts tossed from Santa into passing cottage roofs + rising hearts
+    this.flyingGifts = [];
+    this.floatingHearts = [];
+    this.giftTossTimer = 1.6;
+    this.tossSide = -1;
+    this.geos.heart = this.buildHeartGeometry();
+    this.mats.heart = new THREE.MeshBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: 1 });
 
     // World chunks, pools, and runner
     this.chunks = [];
@@ -147,28 +151,22 @@ export class ChristmasBoardWorld {
     this.initParticlePool();
   }
 
-  buildAurora() {
-    const g = new THREE.Group();
-    const colors = [0x2dd4bf, 0x38bdf8, 0xa78bfa];
-    this.auroraMats = [];
-    for (let i = 0; i < 3; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: colors[i],
-        transparent: true,
-        opacity: 0.08,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      });
-      this.auroraMats.push(mat);
-      const ribbon = new THREE.Mesh(
-        new THREE.PlaneGeometry(34 + i * 6, 6.2, 12, 1),
-        mat
-      );
-      ribbon.position.set((i - 1) * 4.5, 9.8 + i * 1.4, BOARD_BACK_Z - 2 - i * 3);
-      ribbon.rotation.y = (i - 1) * 0.14;
-      g.add(ribbon);
-    }
-    return g;
+  buildHeartGeometry() {
+    const s = new THREE.Shape();
+    s.moveTo(0, -0.32);
+    s.bezierCurveTo(0.45, -0.02, 0.45, 0.36, 0.2, 0.36);
+    s.bezierCurveTo(0.08, 0.36, 0, 0.26, 0, 0.18);
+    s.bezierCurveTo(0, 0.26, -0.08, 0.36, -0.2, 0.36);
+    s.bezierCurveTo(-0.45, 0.36, -0.45, -0.02, 0, -0.32);
+    const geo = new THREE.ExtrudeGeometry(s, {
+      depth: 0.12,
+      bevelEnabled: true,
+      bevelThickness: 0.03,
+      bevelSize: 0.03,
+      bevelSegments: 2
+    });
+    geo.center();
+    return geo;
   }
 
   spawnLightningStrike(targetX, targetZ) {
@@ -328,75 +326,132 @@ export class ChristmasBoardWorld {
     sackGroup.add(sackBody, sackTie, peekGift, peekGift2, cane);
     g.add(sackGroup);
 
-    // Expressive head + cheeks + eyes + rosy nose + thick beard/mustache
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), this.mats.santaSkin);
-    head.position.y = 1.66;
-    g.add(head);
+    // Sculpted stylized head (rounded-box cranium, ear tufts, sideburns, golden spectacles)
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.68, 0);
 
-    for (const sx of [-0.1, 0.1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), eyeMat);
-      eye.position.set(sx, 1.71, -0.24);
-      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.032, 0.04), this.mats.santaWhite);
-      brow.position.set(sx, 1.77, -0.24);
-      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.048, 6, 5), cheekMat);
-      cheek.position.set(sx * 1.45, 1.64, -0.21);
-      g.add(eye, brow, cheek);
-    }
+    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.44), this.mats.santaSkin);
+    const facePlane = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.36, 0.1), this.mats.santaSkin);
+    facePlane.position.set(0, -0.01, -0.2);
+    headGroup.add(cranium, facePlane);
 
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 6), cheekMat);
-    nose.position.set(0, 1.65, -0.28);
-    g.add(nose);
-
-    // Mustache & layered fluffy beard
+    // Sideburns, ears & cheerful white eyebrows
     for (const sx of [-1, 1]) {
-      const stache = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.075, 0.09), this.mats.santaWhite);
-      stache.position.set(sx * 0.085, 1.59, -0.25);
-      stache.rotation.z = -sx * 0.25;
-      g.add(stache);
+      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.1), this.mats.santaSkin);
+      ear.position.set(sx * 0.25, 0.0, 0.0);
+      const sideburn = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.16), this.mats.santaWhite);
+      sideburn.position.set(sx * 0.22, -0.05, -0.14);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.042, 0.05), this.mats.santaWhite);
+      brow.position.set(sx * 0.1, 0.1, -0.255);
+      brow.rotation.z = sx * 0.18;
+
+      // Twinkling eye + highlight speck
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.04), eyeMat);
+      eye.position.set(sx * 0.095, 0.035, -0.255);
+      const glint = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.045), this.mats.santaWhite);
+      glint.position.set(sx * 0.082, 0.048, -0.258);
+
+      // Rosy sculpted cheek
+      const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.065, 0.05), cheekMat);
+      cheek.position.set(sx * 0.14, -0.04, -0.245);
+
+      // Round golden spectacles rim
+      const lensRim = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.012, 6, 12), this.mats.santaGold);
+      lensRim.position.set(sx * 0.095, 0.03, -0.268);
+
+      headGroup.add(ear, sideburn, brow, eye, glint, cheek, lensRim);
     }
-    const beardUpper = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), this.mats.santaWhite);
-    beardUpper.scale.set(1.18, 0.85, 0.72);
-    beardUpper.position.set(0, 1.48, -0.2);
-    const beardTip = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.26, 6), this.mats.santaWhite);
+
+    // Spectacles bridge & rosy button nose
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.018, 0.02), this.mats.santaGold);
+    bridge.position.set(0, 0.035, -0.27);
+    const nose = new THREE.Mesh(new THREE.DodecahedronGeometry(0.058, 0), cheekMat);
+    nose.scale.set(1.15, 0.9, 1.0);
+    nose.position.set(0, -0.02, -0.285);
+    headGroup.add(bridge, nose);
+
+    // Swept handlebar mustache
+    for (const sx of [-1, 1]) {
+      const stacheInner = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.09), this.mats.santaWhite);
+      stacheInner.position.set(sx * 0.075, -0.08, -0.26);
+      stacheInner.rotation.z = -sx * 0.22;
+      const stacheCurl = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.055, 0.08), this.mats.santaWhite);
+      stacheCurl.position.set(sx * 0.16, -0.065, -0.245);
+      stacheCurl.rotation.z = sx * 0.35;
+      headGroup.add(stacheInner, stacheCurl);
+    }
+
+    // Full sculpted layered beard framing the jaw
+    const beardBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.3), this.mats.santaWhite);
+    beardBack.position.set(0, -0.17, -0.08);
+    const beardMid = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.24, 0.22), this.mats.santaWhite);
+    beardMid.position.set(0, -0.24, -0.16);
+    const beardTip = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.24, 6), this.mats.santaWhite);
     beardTip.rotation.x = Math.PI;
-    beardTip.position.set(0, 1.32, -0.24);
-    g.add(beardUpper, beardTip);
+    beardTip.position.set(0, -0.4, -0.2);
+    headGroup.add(beardBack, beardMid, beardTip);
+
+    // Hair tuft at back of head so Santa looks great from behind in gameplay!
+    const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.12), this.mats.santaWhite);
+    backHair.position.set(0, -0.06, 0.21);
+    headGroup.add(backHair);
 
     // Floppy two-segment classic Santa hat with fluffy pom-pom
-    const hatBrim = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.075, 6, 10), this.mats.santaWhite);
+    const hatBrim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 6, 12), this.mats.santaWhite);
     hatBrim.rotation.x = Math.PI / 2;
-    hatBrim.position.y = 1.84;
-    const hatBase = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.42, 8), this.mats.santaRed);
-    hatBase.position.set(0, 2.02, 0.04);
+    hatBrim.position.y = 0.2;
+    const hatBase = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.44, 8), this.mats.santaRed);
+    hatBase.position.set(0, 0.38, 0.04);
     hatBase.rotation.x = 0.28;
-    const hatTail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 6), this.mats.santaRed);
-    hatTail.position.set(0.1, 2.16, 0.22);
-    hatTail.rotation.set(1.15, 0, -0.45);
-    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.105, 7, 6), this.mats.santaWhite);
-    pom.position.set(0.17, 2.08, 0.39);
-    g.add(hatBrim, hatBase, hatTail, pom);
+    const hatTail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.36, 6), this.mats.santaRed);
+    hatTail.position.set(0.11, 0.5, 0.23);
+    hatTail.rotation.set(1.18, 0, -0.48);
+    const pom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), this.mats.santaWhite);
+    pom.position.set(0.18, 0.41, 0.41);
+    headGroup.add(hatBrim, hatBase, hatTail, pom);
+    g.add(headGroup);
 
-    // Arms with fur cuffs & mittens
-    const armGeo = new THREE.CylinderGeometry(0.09, 0.095, 0.46, 6);
-    armGeo.translate(0, -0.21, 0);
-    const cuffGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.09, 6);
-    const mittenGeo = new THREE.SphereGeometry(0.105, 7, 6);
+    // Articulated two-segment winter coat arms (shoulder puff + tapered sleeve + elbow bend + fur cuff + thumbed mitten)
+    const buildArm = (side) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.45, 1.34, 0);
 
-    const leftArm = new THREE.Mesh(armGeo, this.mats.santaRed);
-    leftArm.position.set(-0.44, 1.32, 0);
-    const rightArm = new THREE.Mesh(armGeo, this.mats.santaRed);
-    rightArm.position.set(0.44, 1.32, 0);
+      // Rounded coat shoulder puff
+      const shoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.145, 0), this.mats.santaRed);
+      shoulder.scale.set(1.05, 0.95, 1.0);
+      pivot.add(shoulder);
 
-    const lCuff = new THREE.Mesh(cuffGeo, this.mats.santaWhite);
-    lCuff.position.y = -0.4;
-    const rCuff = new THREE.Mesh(cuffGeo, this.mats.santaWhite);
-    rCuff.position.y = -0.4;
-    const lMit = new THREE.Mesh(mittenGeo, this.mats.santaBelt);
-    lMit.position.y = -0.5;
-    const rMit = new THREE.Mesh(mittenGeo, this.mats.santaBelt);
-    rMit.position.y = -0.5;
-    leftArm.add(lCuff, lMit);
-    rightArm.add(rCuff, rMit);
+      // Upper sleeve
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.28, 7), this.mats.santaRed);
+      upper.position.set(side * 0.04, -0.16, 0.01);
+      upper.rotation.z = side * 0.18;
+      pivot.add(upper);
+
+      // Bent forearm group
+      const forearmGroup = new THREE.Group();
+      forearmGroup.position.set(side * 0.07, -0.29, 0.0);
+      forearmGroup.rotation.x = -0.58; // Natural athletic runner bend!
+
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.088, 0.26, 7), this.mats.santaRed);
+      forearm.position.y = -0.11;
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.036, 6, 10), this.mats.santaWhite);
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.y = -0.23;
+
+      // Sculpted mitten + thumb
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.12), this.mats.santaBelt);
+      palm.position.y = -0.32;
+      const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.06), this.mats.santaBelt);
+      thumb.position.set(-side * 0.085, -0.29, -0.02);
+      thumb.rotation.z = -side * 0.45;
+
+      forearmGroup.add(forearm, cuff, palm, thumb);
+      pivot.add(forearmGroup);
+      return pivot;
+    };
+
+    const leftArm = buildArm(-1);
+    const rightArm = buildArm(1);
     g.add(leftArm, rightArm);
 
     // Legs with fur-cuffed boots
@@ -600,6 +655,16 @@ export class ChristmasBoardWorld {
     for (const b of this.lightningBolts) this.root.remove(b.group);
     this.lightningBolts = [];
 
+    for (const fg of this.flyingGifts) this.root.remove(fg.mesh);
+    this.flyingGifts = [];
+
+    for (const fh of this.floatingHearts) this.root.remove(fh.mesh);
+    this.floatingHearts = [];
+
+    this.giftTossTimer = 1.4;
+    this._chunksSinceIce = 3;
+    this._chunksSinceSlowMo = 6;
+
     for (const p of this.particlePool) {
       p.life = 0;
       p.mesh.visible = false;
@@ -636,6 +701,7 @@ export class ChristmasBoardWorld {
   createChunk(withHazards = true) {
     const group = new THREE.Group();
     const dynamicItems = new THREE.Group();
+    const cottages = [];
     group.add(dynamicItems);
 
     const roadW = LANE_WIDTH * 3 + 0.8;
@@ -689,10 +755,12 @@ export class ChristmasBoardWorld {
       group.add(this.buildSnowPine(tx, 0.2, tz));
 
       // Alpine snowy cottage on each side
-      group.add(this.buildCottage(side, side * (roadW * 0.5 + 2.85), (Math.random() - 0.5) * 1.2));
+      const cottage = this.buildCottage(side, side * (roadW * 0.5 + 2.85), (Math.random() - 0.5) * 1.2);
+      group.add(cottage);
+      cottages.push(cottage);
     }
 
-    const chunk = { group, dynamicItems, obstacles: [], gifts: [], reindeerAnim: [] };
+    const chunk = { group, dynamicItems, obstacles: [], gifts: [], powerups: [], reindeerAnim: [], cottages };
     if (withHazards) this.populateHazards(chunk);
     return chunk;
   }
@@ -759,6 +827,7 @@ export class ChristmasBoardWorld {
     door.position.set(-side * (w * 0.5 + 0.03), 0.48, d * 0.28);
     g.add(door);
 
+    g.userData = { side, baseY: 0.18, roofTopY: h + 1.55, hopTimer: 0 };
     return g;
   }
 
@@ -1127,19 +1196,29 @@ export class ChristmasBoardWorld {
       }
     }
 
-    // Power-up orb: Ice Spell spawns early; Slow-Mo Clock spawns rarely after Score >= 1500!
+    // Power-up orb: both Ice Spell and Slow-Mo Clock spawn sparingly with cooldowns
     if (!chunk.powerups) chunk.powerups = [];
     this._chunksSinceSlowMo = (this._chunksSinceSlowMo ?? 6) + 1;
-    if (this.distance > 18 && Math.random() < 0.42) {
+    this._chunksSinceIce = (this._chunksSinceIce ?? 5) + 1;
+    if (this.distance > 20 && Math.random() < 0.22) {
       const canSlowMo = this.currentScore >= 1500 && this._chunksSinceSlowMo >= 6;
-      const pType = canSlowMo && Math.random() < 0.22 ? 'slowmo' : 'ice';
-      if (pType === 'slowmo') this._chunksSinceSlowMo = 0;
-      const px = LANE_X[safeLane];
-      const pz = 2.8;
-      const pMesh = this.buildPowerup(pType);
-      pMesh.position.set(px, 1.15, pz);
-      chunk.dynamicItems.add(pMesh);
-      chunk.powerups.push({ mesh: pMesh, type: pType, x: px, y: 1.15, zLocal: pz, collected: false });
+      const canIce = this._chunksSinceIce >= 5;
+      let pType = null;
+      if (canSlowMo && Math.random() < 0.28) {
+        pType = 'slowmo';
+        this._chunksSinceSlowMo = 0;
+      } else if (canIce) {
+        pType = 'ice';
+        this._chunksSinceIce = 0;
+      }
+      if (pType) {
+        const px = LANE_X[safeLane];
+        const pz = 2.8;
+        const pMesh = this.buildPowerup(pType);
+        pMesh.position.set(px, 1.15, pz);
+        chunk.dynamicItems.add(pMesh);
+        chunk.powerups.push({ mesh: pMesh, type: pType, x: px, y: 1.15, zLocal: pz, collected: false });
+      }
     }
   }
 
@@ -1241,16 +1320,107 @@ export class ChristmasBoardWorld {
   }
 
   update(dt, speed, playing, onGift, onCrash, onPowerup) {
-    // Animate Aurora Borealis ribbons — grow more vivid & shift hues as score climbs!
-    if (this.auroraMats && this.auroraMats.length) {
-      const nowS = performance.now() * 0.0005;
-      const intensity = Math.min(0.46, 0.06 + (this.currentScore / 2200) * 0.4);
-      this.auroraMats.forEach((mat, i) => {
-        const hue = (0.44 + nowS * 0.08 + i * 0.14 + this.currentScore * 0.00018) % 1;
-        mat.color.setHSL(hue, 0.78, 0.62);
-        mat.opacity = intensity * (0.72 + Math.sin(nowS * 2.2 + i * 1.7) * 0.25);
-      });
-      this.aurora.position.x = Math.sin(nowS * 0.65) * 1.6;
+    // Santa periodically tosses miniature wrapped gifts into passing cottage roofs!
+    if (playing) {
+      this.giftTossTimer -= dt;
+      if (this.giftTossTimer <= 0) {
+        this.giftTossTimer = 2.0 + Math.random() * 1.1;
+        // Find a passing cottage on the alternating side slightly ahead of Santa
+        let bestCottage = null;
+        let bestDist = Infinity;
+        for (const chunk of this.chunks) {
+          if (!chunk.cottages) continue;
+          const cz = chunk.group.position.z;
+          for (const cot of chunk.cottages) {
+            if (cot.userData.side !== this.tossSide) continue;
+            const wz = cz + cot.position.z;
+            if (wz < -4 && wz > -20 && Math.abs(wz + 11) < bestDist) {
+              bestDist = Math.abs(wz + 11);
+              bestCottage = cot;
+            }
+          }
+        }
+        if (bestCottage) {
+          this.tossSide *= -1;
+          const gMesh = this.buildGift();
+          gMesh.scale.setScalar(0.85);
+          const startPos = new THREE.Vector3(this.runnerState.x, this.runnerState.y + 1.35, 0.15);
+          gMesh.position.copy(startPos);
+          this.root.add(gMesh);
+          this.flyingGifts.push({
+            mesh: gMesh,
+            cottage: bestCottage,
+            start: startPos,
+            t: 0,
+            dur: 0.58
+          });
+        }
+      }
+    }
+
+    // Update flying gifts arcing smoothly into cottage roofs
+    for (let i = this.flyingGifts.length - 1; i >= 0; i--) {
+      const fg = this.flyingGifts[i];
+      fg.t += dt / fg.dur;
+      const cWorld = new THREE.Vector3();
+      fg.cottage.getWorldPosition(cWorld);
+      const target = this.root.worldToLocal(cWorld);
+      target.y = fg.cottage.userData.roofTopY - 0.15;
+
+      if (fg.t >= 1) {
+        // Gift landed inside roof! Gently hop the cottage & pop a cute little heart!
+        this.root.remove(fg.mesh);
+        this.flyingGifts.splice(i, 1);
+
+        fg.cottage.userData.hopTimer = 0.36;
+
+        const heartMat = this.mats.heart.clone();
+        const heart = new THREE.Mesh(this.geos.heart, heartMat);
+        heart.scale.setScalar(0.95);
+        heart.position.set(target.x, target.y + 0.55, target.z);
+        this.root.add(heart);
+        this.floatingHearts.push({ mesh: heart, mat: heartMat, life: 1.05, maxLife: 1.05 });
+        this.spawnBurst(target.x, target.y + 0.1, target.z, 0xffd166, 5);
+        continue;
+      }
+
+      const u = fg.t;
+      fg.mesh.position.lerpVectors(fg.start, target, u);
+      fg.mesh.position.y += 4.2 * u * (1 - u) * 1.15;
+      fg.mesh.rotation.x += dt * 7;
+      fg.mesh.rotation.y += dt * 6;
+    }
+
+    // Animate gentle joyful cottage hops
+    for (const chunk of this.chunks) {
+      if (!chunk.cottages) continue;
+      for (const cot of chunk.cottages) {
+        if (cot.userData.hopTimer > 0) {
+          cot.userData.hopTimer = Math.max(0, cot.userData.hopTimer - dt);
+          const p = cot.userData.hopTimer / 0.36;
+          cot.position.y = cot.userData.baseY + Math.sin(p * Math.PI) * 0.42;
+        } else {
+          cot.position.y = cot.userData.baseY;
+        }
+      }
+    }
+
+    // Float & fade little hearts above happy cottages
+    for (let i = this.floatingHearts.length - 1; i >= 0; i--) {
+      const fh = this.floatingHearts[i];
+      fh.life -= dt;
+      if (fh.life <= 0) {
+        this.root.remove(fh.mesh);
+        fh.mat.dispose();
+        this.floatingHearts.splice(i, 1);
+        continue;
+      }
+      const p = fh.life / fh.maxLife;
+      fh.mesh.position.y += dt * 1.65;
+      fh.mesh.rotation.y += dt * 2.4;
+      fh.mat.opacity = p;
+      const sc = 0.8 + (1 - p) * 0.35;
+      fh.mesh.scale.setScalar(sc);
     }
 
     // Fade active sky lightning bolts & expand frost shockwaves

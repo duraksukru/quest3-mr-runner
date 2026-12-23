@@ -162,52 +162,123 @@ export class SoundFX {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Reset gentle streak if player pauses between gifts
+    // Gentle streak nudge when picking up gifts in a row
     if (now - this.lastPickupTime < 1.1) {
-      this.combo = Math.min(this.combo + 1, 5);
+      this.combo = Math.min(this.combo + 1, 6);
     } else {
       this.combo = 0;
     }
     this.lastPickupTime = now;
 
-    // Zuma-style relaxed, close-pitched warm marimba/stone-pop notes (C5..G5 cluster)
-    const cluster = [523.25, 554.37, 587.33, 622.25, 659.25];
-    const baseNote = cluster[Math.min(this.combo, cluster.length - 1)];
-    // Tiny organic random pitch variation (±2.5%) so consecutive pops sound close & cohesive
-    const jitter = 0.975 + Math.random() * 0.05;
-    const freq = baseNote * jitter;
+    // Wider relaxed consonant cluster (G4..G5) with random organic pick each gift
+    const scale = [392.0, 440.0, 493.88, 523.25, 587.33, 659.25, 739.99, 783.99];
+    const idx = Math.floor(Math.random() * scale.length);
+    const streakBoost = Math.pow(1.022, this.combo);
+    const jitter = 0.98 + Math.random() * 0.04;
+    const freq = scale[idx] * streakBoost * jitter;
 
+    // Subtle filter warmth variation
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1450, now);
+    lp.frequency.setValueAtTime(1200 + Math.random() * 650, now);
     lp.connect(ctx.destination);
 
-    // 1) Warm resonant woody body (fundamental sine with subtle pitch drop)
-    const body = ctx.createOscillator();
-    const bodyG = ctx.createGain();
-    body.type = 'sine';
-    body.frequency.setValueAtTime(freq * 1.06, now);
-    body.frequency.exponentialRampToValueAtTime(freq, now + 0.035);
-    bodyG.gain.setValueAtTime(0.001, now);
-    bodyG.gain.linearRampToValueAtTime(0.11, now + 0.008);
-    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.17);
-    body.connect(bodyG);
-    bodyG.connect(lp);
-    body.start(now);
-    body.stop(now + 0.18);
+    // 4 cozy Zuma-style voice variations randomly picked per gift
+    const voice = Math.floor(Math.random() * 4);
 
-    // 2) Soft marimba overtone (quick velvet tap, decays fast)
-    const tap = ctx.createOscillator();
-    const tapG = ctx.createGain();
-    tap.type = 'triangle';
-    tap.frequency.setValueAtTime(freq * 2.0, now);
-    tapG.gain.setValueAtTime(0.001, now);
-    tapG.gain.linearRampToValueAtTime(0.042, now + 0.004);
-    tapG.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
-    tap.connect(tapG);
-    tapG.connect(lp);
-    tap.start(now);
-    tap.stop(now + 0.065);
+    if (voice === 0) {
+      // Classic warm Zuma marimba pop
+      const body = ctx.createOscillator();
+      const bodyG = ctx.createGain();
+      body.type = 'sine';
+      body.frequency.setValueAtTime(freq * 1.07, now);
+      body.frequency.exponentialRampToValueAtTime(freq, now + 0.035);
+      bodyG.gain.setValueAtTime(0.001, now);
+      bodyG.gain.linearRampToValueAtTime(0.11, now + 0.008);
+      bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.17);
+      body.connect(bodyG);
+      bodyG.connect(lp);
+      body.start(now);
+      body.stop(now + 0.18);
+
+      const tap = ctx.createOscillator();
+      const tapG = ctx.createGain();
+      tap.type = 'triangle';
+      tap.frequency.setValueAtTime(freq * 2.0, now);
+      tapG.gain.setValueAtTime(0.001, now);
+      tapG.gain.linearRampToValueAtTime(0.04, now + 0.004);
+      tapG.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+      tap.connect(tapG);
+      tapG.connect(lp);
+      tap.start(now);
+      tap.stop(now + 0.065);
+    } else if (voice === 1) {
+      // Soft double-tock stone pop
+      [0, 0.045].forEach((offset, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = i === 0 ? 'sine' : 'triangle';
+        const f2 = i === 0 ? freq : freq * 1.122;
+        osc.frequency.setValueAtTime(f2 * 1.05, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(f2, now + offset + 0.025);
+        g.gain.setValueAtTime(0.001, now + offset);
+        g.gain.linearRampToValueAtTime(i === 0 ? 0.085 : 0.055, now + offset + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + offset + 0.13);
+        osc.connect(g);
+        g.connect(lp);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.14);
+      });
+    } else if (voice === 2) {
+      // Hollow wooden xylophone knock
+      const main = ctx.createOscillator();
+      const mainG = ctx.createGain();
+      main.type = 'triangle';
+      main.frequency.setValueAtTime(freq * 1.02, now);
+      main.frequency.exponentialRampToValueAtTime(freq * 0.98, now + 0.14);
+      mainG.gain.setValueAtTime(0.001, now);
+      mainG.gain.linearRampToValueAtTime(0.095, now + 0.005);
+      mainG.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
+      main.connect(mainG);
+      mainG.connect(lp);
+      main.start(now);
+      main.stop(now + 0.16);
+
+      const over = ctx.createOscillator();
+      const overG = ctx.createGain();
+      over.type = 'sine';
+      over.frequency.setValueAtTime(freq * 3.0, now);
+      overG.gain.setValueAtTime(0.022, now);
+      overG.gain.exponentialRampToValueAtTime(0.0008, now + 0.04);
+      over.connect(overG);
+      overG.connect(lp);
+      over.start(now);
+      over.stop(now + 0.048);
+    } else {
+      // Warm resonant kalimba/fifth pop
+      const a = ctx.createOscillator();
+      const aG = ctx.createGain();
+      a.type = 'sine';
+      a.frequency.setValueAtTime(freq, now);
+      aG.gain.setValueAtTime(0.001, now);
+      aG.gain.linearRampToValueAtTime(0.088, now + 0.009);
+      aG.gain.exponentialRampToValueAtTime(0.0008, now + 0.21);
+      a.connect(aG);
+      aG.connect(lp);
+      a.start(now);
+      a.stop(now + 0.22);
+
+      const b = ctx.createOscillator();
+      const bG = ctx.createGain();
+      b.type = 'sine';
+      b.frequency.setValueAtTime(freq * 1.498, now + 0.012);
+      bG.gain.setValueAtTime(0.036, now + 0.012);
+      bG.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+      b.connect(bG);
+      bG.connect(lp);
+      b.start(now + 0.012);
+      b.stop(now + 0.17);
+    }
   }
 
   playPowerup() {
