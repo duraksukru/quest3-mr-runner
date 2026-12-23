@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=9';
+import * as THREE from '../vendor/three.module.js?v=10';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -1127,11 +1127,13 @@ export class ChristmasBoardWorld {
       }
     }
 
-    // Power-up orb: Ice Spell spawns early; Slow-Mo Clock only after Score >= 1500!
+    // Power-up orb: Ice Spell spawns early; Slow-Mo Clock spawns rarely after Score >= 1500!
     if (!chunk.powerups) chunk.powerups = [];
-    if (this.distance > 18 && Math.random() < 0.46) {
-      const canSlowMo = this.currentScore >= 1500;
-      const pType = canSlowMo && Math.random() < 0.45 ? 'slowmo' : 'ice';
+    this._chunksSinceSlowMo = (this._chunksSinceSlowMo ?? 6) + 1;
+    if (this.distance > 18 && Math.random() < 0.42) {
+      const canSlowMo = this.currentScore >= 1500 && this._chunksSinceSlowMo >= 6;
+      const pType = canSlowMo && Math.random() < 0.22 ? 'slowmo' : 'ice';
+      if (pType === 'slowmo') this._chunksSinceSlowMo = 0;
       const px = LANE_X[safeLane];
       const pz = 2.8;
       const pMesh = this.buildPowerup(pType);

@@ -162,57 +162,52 @@ export class SoundFX {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Warm low-pass filter so every blink sound feels soft, cozy, and chill
+    // Reset gentle streak if player pauses between gifts
+    if (now - this.lastPickupTime < 1.1) {
+      this.combo = Math.min(this.combo + 1, 5);
+    } else {
+      this.combo = 0;
+    }
+    this.lastPickupTime = now;
+
+    // Zuma-style relaxed, close-pitched warm marimba/stone-pop notes (C5..G5 cluster)
+    const cluster = [523.25, 554.37, 587.33, 622.25, 659.25];
+    const baseNote = cluster[Math.min(this.combo, cluster.length - 1)];
+    // Tiny organic random pitch variation (±2.5%) so consecutive pops sound close & cohesive
+    const jitter = 0.975 + Math.random() * 0.05;
+    const freq = baseNote * jitter;
+
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(2200, now);
+    lp.frequency.setValueAtTime(1450, now);
     lp.connect(ctx.destination);
 
-    // 6 distinct chill blink sounds (randomly chosen each pickup)
-    const variant = Math.floor(Math.random() * 6);
-    const baseNotes = [392.0, 440.0, 493.88, 523.25, 587.33, 659.25]; // G4..E5 warm range
-    const f = baseNotes[Math.floor(Math.random() * baseNotes.length)];
+    // 1) Warm resonant woody body (fundamental sine with subtle pitch drop)
+    const body = ctx.createOscillator();
+    const bodyG = ctx.createGain();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(freq * 1.06, now);
+    body.frequency.exponentialRampToValueAtTime(freq, now + 0.035);
+    bodyG.gain.setValueAtTime(0.001, now);
+    bodyG.gain.linearRampToValueAtTime(0.11, now + 0.008);
+    bodyG.gain.exponentialRampToValueAtTime(0.0008, now + 0.17);
+    body.connect(bodyG);
+    bodyG.connect(lp);
+    body.start(now);
+    body.stop(now + 0.18);
 
-    const playTone = (freq, startOffset, dur, type = 'sine', vol = 0.065, slideTo = null) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = type;
-      const t0 = now + startOffset;
-      osc.frequency.setValueAtTime(freq, t0);
-      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur * 0.7);
-      g.gain.setValueAtTime(0.0008, t0);
-      g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
-      osc.connect(g);
-      g.connect(lp);
-      osc.start(t0);
-      osc.stop(t0 + dur + 0.02);
-    };
-
-    if (variant === 0) {
-      // Soft kalimba pluck
-      playTone(f, 0, 0.24, 'sine', 0.075);
-      playTone(f * 2, 0, 0.11, 'triangle', 0.022);
-    } else if (variant === 1) {
-      // Gentle dreamy double-blink (fifth interval)
-      playTone(f, 0, 0.2, 'sine', 0.055);
-      playTone(f * 1.498, 0.055, 0.24, 'sine', 0.05);
-    } else if (variant === 2) {
-      // Cozy muffled bubble-pop blink
-      playTone(f * 0.85, 0, 0.14, 'sine', 0.07, f * 1.35);
-    } else if (variant === 3) {
-      // Warm wooden celesta tap
-      playTone(f * 1.25, 0, 0.22, 'triangle', 0.05);
-      playTone(f * 2.5, 0, 0.1, 'sine', 0.018);
-    } else if (variant === 4) {
-      // Soft harp harmonic
-      playTone(f, 0, 0.28, 'sine', 0.06);
-      playTone(f * 1.25, 0.04, 0.24, 'sine', 0.04);
-      playTone(f * 1.5, 0.08, 0.22, 'sine', 0.032);
-    } else {
-      // Chill descending twilight blink
-      playTone(f * 1.5, 0, 0.19, 'sine', 0.052, f * 1.25);
-    }
+    // 2) Soft marimba overtone (quick velvet tap, decays fast)
+    const tap = ctx.createOscillator();
+    const tapG = ctx.createGain();
+    tap.type = 'triangle';
+    tap.frequency.setValueAtTime(freq * 2.0, now);
+    tapG.gain.setValueAtTime(0.001, now);
+    tapG.gain.linearRampToValueAtTime(0.042, now + 0.004);
+    tapG.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+    tap.connect(tapG);
+    tapG.connect(lp);
+    tap.start(now);
+    tap.stop(now + 0.065);
   }
 
   playPowerup() {

@@ -1,7 +1,7 @@
-import * as THREE from '../vendor/three.module.js?v=9';
-import { ChristmasBoardWorld } from './world.js?v=9';
-import { HandLockedTracker } from './handTracker.js?v=9';
-import { SoundFX } from './audio.js?v=9';
+import * as THREE from '../vendor/three.module.js?v=10';
+import { ChristmasBoardWorld } from './world.js?v=10';
+import { HandLockedTracker } from './handTracker.js?v=10';
+import { SoundFX } from './audio.js?v=10';
 
 const STORAGE_BEST_KEY = 'santa_tabletop_mr_best';
 const STORAGE_HEIGHT_KEY = 'santa_tabletop_mr_height_offset';
@@ -468,11 +468,11 @@ renderer.setAnimationLoop((now, frame) => {
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
-  // Slow-motion countdown (5 seconds at 45% speed!)
+  // Slow-motion countdown (5 seconds at gentler 68% speed)
   let timeScale = 1.0;
   if (state.slowMoTimer > 0 && state.phase === 'playing') {
     state.slowMoTimer = Math.max(0, state.slowMoTimer - dt);
-    timeScale = 0.45;
+    timeScale = 0.68;
   }
 
   if (state.xrActive && frame && state.xrRefSpace && state.xrSession) {
