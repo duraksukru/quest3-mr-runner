@@ -162,39 +162,56 @@ export class SoundFX {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Sparkly randomized "blink" chime palette (pentatonic high bell notes)
-    const blinkNotes = [880, 988, 1046.5, 1174.7, 1318.5, 1568, 1760, 1975.5];
-    const f1 = blinkNotes[Math.floor(Math.random() * blinkNotes.length)];
-    const ratioChoices = [1.25, 1.333, 1.5, 2.0];
-    const f2 = f1 * ratioChoices[Math.floor(Math.random() * ratioChoices.length)];
-    const wave = Math.random() > 0.35 ? 'sine' : 'triangle';
-    const dur = 0.16 + Math.random() * 0.12;
+    // Warm low-pass filter so every blink sound feels soft, cozy, and chill
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2200, now);
+    lp.connect(ctx.destination);
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = wave;
-    osc.frequency.setValueAtTime(f1, now);
-    osc.frequency.exponentialRampToValueAtTime(f2, now + dur * 0.45);
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.095, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + dur + 0.02);
+    // 6 distinct chill blink sounds (randomly chosen each pickup)
+    const variant = Math.floor(Math.random() * 6);
+    const baseNotes = [392.0, 440.0, 493.88, 523.25, 587.33, 659.25]; // G4..E5 warm range
+    const f = baseNotes[Math.floor(Math.random() * baseNotes.length)];
 
-    // Subtle secondary twinkle harmonic
-    if (Math.random() > 0.3) {
-      const tw = ctx.createOscillator();
-      const twG = ctx.createGain();
-      tw.type = 'sine';
-      tw.frequency.setValueAtTime(f2 * 1.5, now + 0.03);
-      twG.gain.setValueAtTime(0.04, now + 0.03);
-      twG.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.06);
-      tw.connect(twG);
-      twG.connect(ctx.destination);
-      tw.start(now + 0.03);
-      tw.stop(now + dur + 0.08);
+    const playTone = (freq, startOffset, dur, type = 'sine', vol = 0.065, slideTo = null) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      const t0 = now + startOffset;
+      osc.frequency.setValueAtTime(freq, t0);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur * 0.7);
+      g.gain.setValueAtTime(0.0008, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    };
+
+    if (variant === 0) {
+      // Soft kalimba pluck
+      playTone(f, 0, 0.24, 'sine', 0.075);
+      playTone(f * 2, 0, 0.11, 'triangle', 0.022);
+    } else if (variant === 1) {
+      // Gentle dreamy double-blink (fifth interval)
+      playTone(f, 0, 0.2, 'sine', 0.055);
+      playTone(f * 1.498, 0.055, 0.24, 'sine', 0.05);
+    } else if (variant === 2) {
+      // Cozy muffled bubble-pop blink
+      playTone(f * 0.85, 0, 0.14, 'sine', 0.07, f * 1.35);
+    } else if (variant === 3) {
+      // Warm wooden celesta tap
+      playTone(f * 1.25, 0, 0.22, 'triangle', 0.05);
+      playTone(f * 2.5, 0, 0.1, 'sine', 0.018);
+    } else if (variant === 4) {
+      // Soft harp harmonic
+      playTone(f, 0, 0.28, 'sine', 0.06);
+      playTone(f * 1.25, 0.04, 0.24, 'sine', 0.04);
+      playTone(f * 1.5, 0.08, 0.22, 'sine', 0.032);
+    } else {
+      // Chill descending twilight blink
+      playTone(f * 1.5, 0, 0.19, 'sine', 0.052, f * 1.25);
     }
   }
 
@@ -209,7 +226,7 @@ export class SoundFX {
       osc.type = 'sine';
       const t = now + idx * 0.045;
       osc.frequency.setValueAtTime(f, t);
-      g.gain.setValueAtTime(0.08, t);
+      g.gain.setValueAtTime(0.075, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
       osc.connect(g);
       g.connect(ctx.destination);
@@ -223,20 +240,55 @@ export class SoundFX {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Crystalline frost burst sweep
-    [1600, 1200, 2100].forEach((f, i) => {
+
+    // 1) Crisp sky-lightning crack (short filtered noise burst)
+    const bufLen = Math.floor(ctx.sampleRate * 0.32);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.07));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const nFilter = ctx.createBiquadFilter();
+    nFilter.type = 'bandpass';
+    nFilter.frequency.setValueAtTime(1400, now);
+    nFilter.Q.setValueAtTime(0.8, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.18, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    noise.connect(nFilter);
+    nFilter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+
+    // 2) Deep soft thunder thump
+    const sub = ctx.createOscillator();
+    const subG = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(150, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.38);
+    subG.gain.setValueAtTime(0.16, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    sub.connect(subG);
+    subG.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.44);
+
+    // 3) Crystalline ice shatter shimmer
+    [1320, 1760, 2093].forEach((f, i) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'triangle';
       const t = now + i * 0.025;
       osc.frequency.setValueAtTime(f, t);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.35, t + 0.24);
-      g.gain.setValueAtTime(0.085, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.45, t + 0.22);
+      g.gain.setValueAtTime(0.055, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       osc.connect(g);
       g.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.28);
+      osc.stop(t + 0.26);
     });
   }
 

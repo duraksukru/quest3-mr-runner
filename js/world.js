@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=7';
+import * as THREE from '../vendor/three.module.js?v=8';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -487,18 +487,24 @@ export class ChristmasBoardWorld {
 
   reset() {
     this.distance = 0;
+    this.currentScore = 0;
     this.runnerState.x = 0;
     this.runnerState.targetX = 0;
     this.runnerState.lane = 0;
     this.runnerState.y = 0;
     this.runnerState.vy = 0;
     this.runnerState.grounded = true;
+    this.runnerState.sliding = false;
+    this.runnerState.slideTimer = 0;
     this.runnerState.stridePhase = 0;
     this.runnerState.squash = 1;
     this.runner.position.set(0, 0, 0);
     this.runner.rotation.set(0, 0, 0);
     this.runner.scale.set(1, 1, 1);
     this.setGameOverVisible(false);
+
+    for (const b of this.lightningBolts) this.root.remove(b.group);
+    this.lightningBolts = [];
 
     for (const p of this.particlePool) {
       p.life = 0;
@@ -1027,10 +1033,11 @@ export class ChristmasBoardWorld {
       }
     }
 
-    // Power-up orb (Ice Spell or 5s Slow-Mo) appearing periodically on the road
+    // Power-up orb: Ice Spell spawns early; Slow-Mo Clock only after Score >= 1500!
     if (!chunk.powerups) chunk.powerups = [];
     if (this.distance > 18 && Math.random() < 0.46) {
-      const pType = Math.random() < 0.56 ? 'ice' : 'slowmo';
+      const canSlowMo = this.currentScore >= 1500;
+      const pType = canSlowMo && Math.random() < 0.45 ? 'slowmo' : 'ice';
       const px = LANE_X[safeLane];
       const pz = 2.8;
       const pMesh = this.buildPowerup(pType);
@@ -1132,11 +1139,41 @@ export class ChristmasBoardWorld {
       }
     }
 
+    this.spawnLightningStrike(targetX, targetZ);
     this.spawnBurst(targetX, 0.9, targetZ, 0x7dd3fc, 14);
     return shattered;
   }
 
   update(dt, speed, playing, onGift, onCrash, onPowerup) {
+    // Animate Aurora Borealis ribbons — grow more vivid & shift hues as score climbs!
+    if (this.auroraMats && this.auroraMats.length) {
+      const nowS = performance.now() * 0.0005;
+      const intensity = Math.min(0.46, 0.06 + (this.currentScore / 2200) * 0.4);
+      this.auroraMats.forEach((mat, i) => {
+        const hue = (0.44 + nowS * 0.08 + i * 0.14 + this.currentScore * 0.00018) % 1;
+        mat.color.setHSL(hue, 0.78, 0.62);
+        mat.opacity = intensity * (0.72 + Math.sin(nowS * 2.2 + i * 1.7) * 0.25);
+      });
+      this.aurora.position.x = Math.sin(nowS * 0.65) * 1.6;
+    }
+
+    // Fade active sky lightning bolts & expand frost shockwaves
+    for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
+      const b = this.lightningBolts[i];
+      b.life -= dt;
+      if (b.life <= 0) {
+        this.root.remove(b.group);
+        this.lightningBolts.splice(i, 1);
+        continue;
+      }
+      const p = b.life / b.maxLife;
+      b.boltMat.opacity = p;
+      b.glowMat.opacity = p * 0.65;
+      b.ringMat.opacity = p * 0.9;
+      const s = 1 + (1 - p) * 5.2;
+      b.ring.scale.set(s, s, 1);
+    }
+
     // Gently drift falling snowflakes
     const pos = this.snowSystem.geometry.getAttribute('position');
     for (let i = 0; i < pos.count; i++) {

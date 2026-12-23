@@ -1,7 +1,7 @@
-import * as THREE from '../vendor/three.module.js?v=7';
-import { ChristmasBoardWorld } from './world.js?v=7';
-import { HandLockedTracker } from './handTracker.js?v=7';
-import { SoundFX } from './audio.js?v=7';
+import * as THREE from '../vendor/three.module.js?v=8';
+import { ChristmasBoardWorld } from './world.js?v=8';
+import { HandLockedTracker } from './handTracker.js?v=8';
+import { SoundFX } from './audio.js?v=8';
 
 const STORAGE_BEST_KEY = 'santa_tabletop_mr_best';
 const STORAGE_HEIGHT_KEY = 'santa_tabletop_mr_height_offset';
@@ -503,6 +503,20 @@ renderer.setAnimationLoop((now, frame) => {
     const targetSpeed = baseSpeed * timeScale;
     state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 4.5);
     state.score += state.speed * dt * 1.5;
+    world.currentScore = state.score;
+
+    // Gently shift Northern Lights atmosphere tint as score rises
+    const t = Math.min(1, state.score / 2500);
+    const auroraHue = (0.56 - t * 0.22 + Math.sin(now * 0.0003) * 0.05 + 1) % 1;
+    fillLight.color.setHSL(auroraHue, 0.72, 0.65);
+    fillLight.intensity = 0.45 + t * 0.55;
+    hemiLight.color.setHSL((auroraHue + 0.08) % 1, 0.45, 0.85);
+    if (!state.xrActive) {
+      const h1 = Math.round(212 - t * 48 + Math.sin(now * 0.00025) * 18);
+      const h2 = Math.round(202 + t * 88 + Math.cos(now * 0.0002) * 20);
+      document.body.style.background =
+        `linear-gradient(180deg, hsl(${h1}, 52%, 18%) 0%, hsl(${h2}, 48%, 28%) 52%, #dce9f5 100%)`;
+    }
   } else if (state.phase === 'ready' && !state.xrActive) {
     camera.position.x = Math.sin(now * 0.0004) * 1.8;
     camera.lookAt(0, 1.0, -9.5);
