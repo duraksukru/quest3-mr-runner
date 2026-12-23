@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=3';
+import * as THREE from '../vendor/three.module.js?v=4';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -191,25 +191,43 @@ export class ChristmasBoardWorld {
   }
 
   buildFallingSnow() {
-    const count = 240;
+    const count = 150;
     const positions = new Float32Array(count * 3);
     this.snowSpeeds = new Float32Array(count);
     for (let i = 0; i < count; i++) {
       positions[i * 3] = (Math.random() - 0.5) * BOARD_WIDTH;
-      positions[i * 3 + 1] = Math.random() * 11;
+      positions[i * 3 + 1] = Math.random() * 10;
       positions[i * 3 + 2] = BOARD_BACK_Z + Math.random() * (BOARD_FRONT_Z - BOARD_BACK_Z);
-      this.snowSpeeds[i] = 1.4 + Math.random() * 1.8;
+      this.snowSpeeds[i] = 1.2 + Math.random() * 1.5;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const mat = new THREE.PointsMaterial({
+
+    // Soft circular snowflake sprite so particles look like delicate snow instead of white blocks
+    const texCanvas = document.createElement('canvas');
+    texCanvas.width = 32;
+    texCanvas.height = 32;
+    const tctx = texCanvas.getContext('2d');
+    const grad = tctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.85)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    tctx.fillStyle = grad;
+    tctx.fillRect(0, 0, 32, 32);
+    const snowTex = new THREE.CanvasTexture(texCanvas);
+
+    // Note: PointsMaterial.size is in world-space meters (ignores root.scale),
+    // so applyPlacement() sets a tiny size (0.014m) in Quest 3 tabletop MR mode!
+    this.snowMaterial = new THREE.PointsMaterial({
       color: 0xffffff,
-      size: 0.34,
+      map: snowTex,
+      size: 0.24,
       transparent: true,
-      opacity: 0.88,
-      depthWrite: false
+      opacity: 0.78,
+      depthWrite: false,
+      sizeAttenuation: true
     });
-    return new THREE.Points(geo, mat);
+    return new THREE.Points(geo, this.snowMaterial);
   }
 
   buildSantaRunner() {
@@ -483,13 +501,15 @@ export class ChristmasBoardWorld {
       this.root.scale.setScalar(0.056);
       this.root.position.set(centerX, tableY - 0.02, centerZ - 0.28);
       this.boardFrame.visible = true;
-      this.setClipPlanesActive(true);
+      if (this.snowMaterial) this.snowMaterial.size = 0.014;
+      this.setClipPlanesActive(false);
     } else {
       // Desktop preview framing the whole snowy board game cleanly
       this.root.scale.setScalar(1.0);
       this.root.position.set(0, 0, 0);
       this.boardFrame.visible = true;
-      this.setClipPlanesActive(true);
+      if (this.snowMaterial) this.snowMaterial.size = 0.24;
+      this.setClipPlanesActive(false);
     }
   }
 
