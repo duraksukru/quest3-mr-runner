@@ -161,25 +161,101 @@ export class SoundFX {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (now - this.lastPickupTime < 1.2) {
-      this.combo = Math.min(this.combo + 1, 7);
-    } else {
-      this.combo = 0;
-    }
-    this.lastPickupTime = now;
 
-    const pitchScale = Math.pow(1.06, this.combo);
+    // Sparkly randomized "blink" chime palette (pentatonic high bell notes)
+    const blinkNotes = [880, 988, 1046.5, 1174.7, 1318.5, 1568, 1760, 1975.5];
+    const f1 = blinkNotes[Math.floor(Math.random() * blinkNotes.length)];
+    const ratioChoices = [1.25, 1.333, 1.5, 2.0];
+    const f2 = f1 * ratioChoices[Math.floor(Math.random() * ratioChoices.length)];
+    const wave = Math.random() > 0.35 ? 'sine' : 'triangle';
+    const dur = 0.16 + Math.random() * 0.12;
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(988 * pitchScale, now);
-    osc.frequency.setValueAtTime(1480 * pitchScale, now + 0.05);
-    gain.gain.setValueAtTime(0.09, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.type = wave;
+    osc.frequency.setValueAtTime(f1, now);
+    osc.frequency.exponentialRampToValueAtTime(f2, now + dur * 0.45);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.095, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.25);
+    osc.stop(now + dur + 0.02);
+
+    // Subtle secondary twinkle harmonic
+    if (Math.random() > 0.3) {
+      const tw = ctx.createOscillator();
+      const twG = ctx.createGain();
+      tw.type = 'sine';
+      tw.frequency.setValueAtTime(f2 * 1.5, now + 0.03);
+      twG.gain.setValueAtTime(0.04, now + 0.03);
+      twG.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.06);
+      tw.connect(twG);
+      twG.connect(ctx.destination);
+      tw.start(now + 0.03);
+      tw.stop(now + dur + 0.08);
+    }
+  }
+
+  playPowerup() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [659, 880, 1175, 1568].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.045;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  playIceBlast() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Crystalline frost burst sweep
+    [1600, 1200, 2100].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.025;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.35, t + 0.24);
+      g.gain.setValueAtTime(0.085, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.28);
+    });
+  }
+
+  playSlowMo() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(740, now);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.55);
+    g.gain.setValueAtTime(0.11, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.62);
   }
 
   playJump() {

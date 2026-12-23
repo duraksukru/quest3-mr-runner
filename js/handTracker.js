@@ -1,16 +1,17 @@
-import * as THREE from '../vendor/three.module.js?v=5';
+import * as THREE from '../vendor/three.module.js?v=6';
 
 /**
- * Meta Quest 3 WebXR Hand Tracker for hand-locked tabletop board runner.
- * - Lateral hand movement directly drives the runner across the 3-lane board.
- * - Lifting the hand upward triggers a jump (or restarts when on Game Over).
- * - Exposes fingertip world position for poking 3D in-world buttons (e.g. PLAY AGAIN).
+ * Meta Quest 3 WebXR Hand Tracker:
+ * - Right hand: direct lateral steering, lift-up to jump, quick downward dip/tap to slide.
+ * - Left hand: aim & pinch to cast Ice Spell onto the road when charged!
  */
 export class HandLockedTracker {
   constructor(scene, callbacks = {}) {
     this.scene = scene;
     this.onJump = callbacks.onJump || (() => {});
+    this.onSlide = callbacks.onSlide || (() => {});
     this.onLiftRestart = callbacks.onLiftRestart || (() => {});
+    this.onIceCast = callbacks.onIceCast || (() => {});
 
     // Calibration reference (desk center relative to XR local-floor space)
     this.calibrated = false;
@@ -19,31 +20,45 @@ export class HandLockedTracker {
     this.centerX = 0.08;
     this.centerZ = -0.34;
 
-    // Live hand state
+    // Right hand state
     this.handDetected = false;
     this.handedness = 'none';
     this.handPos = new THREE.Vector3();
     this.tipPos = new THREE.Vector3();
-    this.normX = 0; // -1 (left lane edge) to +1 (right lane edge)
-    this.relY = 0;  // meters above calibrated table baseline
+    this.normX = 0;
+    this.relY = 0;
     this.pinching = false;
 
-    // Steering span: moving hand ±14cm left/right spans the whole 3-lane board
+    // Left hand state (for casting Ice Spell!)
+    this.leftDetected = false;
+    this.leftTipPos = new THREE.Vector3();
+    this.leftPinching = false;
+    this.lastIceCastMs = 0;
+    this.iceReadyVisual = false;
+
+    // Steering span: ±14 cm left/right spans the 3-lane road
     this.lateralRange = 0.14;
 
     // Jump / lift detection
     this.smoothedY = 0;
     this.prevY = 0;
     this.jumpArmed = true;
-    this.jumpHeight = 0.05;      // 5 cm lift triggers jump
-    this.jumpResetHeight = 0.025;
+    this.jumpHeight = 0.05;
+    this.jumpResetHeight = 0.024;
     this.lastJumpMs = 0;
     this.jumpCooldownMs = 340;
 
-    // Pinch detection (index tip close to thumb tip) for restarting / tapping
+    // Fixed Slide detection: triggers on a downward dip OR quick tap down toward desk
+    // (Never requires pushing hand below a solid wooden table!)
+    this.slideArmed = true;
+    this.slideDepth = -0.014;
+    this.slideResetDepth = 0.008;
+    this.lastSlideMs = 0;
+    this.slideCooldownMs = 420;
+
     this.lastPinchMs = 0;
 
-    // Subtle visual cursor in MR space
+    // Right hand MR cursor
     this.markersGroup = new THREE.Group();
     this.markersGroup.visible = false;
 
@@ -64,8 +79,24 @@ export class HandLockedTracker {
       })
     );
 
+    // Left hand glowing Ice Spell orb marker
+    this.leftIceOrb = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.026, 0),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85
+      })
+    );
+    this.leftIceOrb.visible = false;
+
     this.markersGroup.add(this.cursorMesh, this.anchorRing);
-    this.scene.add(this.markersGroup);
+    this.scene.add(this.markersGroup, this.leftIceOrb);
+  }
+
+  setIceReady(ready) {
+    this.iceReadyVisual = ready;
+    if (!ready) this.leftIceOrb.visible = false;
   }
 
   requestCalibration() {
@@ -87,7 +118,9 @@ export class HandLockedTracker {
 
   hideMarkers() {
     this.markersGroup.visible = false;
+    this.leftIceOrb.visible = false;
     this.handDetected = false;
+    this.leftDetected = false;
   }
 
   update(frame, refSpace, session, dt, isGameOver = false) {
@@ -97,30 +130,74 @@ export class HandLockedTracker {
     }
 
     const nowMs = performance.now();
+    let rightSource = null;
+    let leftSource = null;
 
-    // Prefer right hand; fall back to left if only left is visible
-    let handSource = null;
     for (const src of session.inputSources) {
-      if (src.hand) {
-        if (src.handedness === 'right') {
-          handSource = src;
-          break;
-        }
-        if (!handSource) handSource = src;
-      }
+      if (!src.hand) continue;
+      if (src.handedness === 'right') rightSource = src;
+      else if (src.handedness === 'left') leftSource = src;
     }
 
-    if (!handSource) {
+    // --- LEFT HAND: Ice Spell aiming & pinch-to-cast ---
+    if (leftSource) {
+      const lIdx = leftSource.hand.get('index-finger-tip');
+      const lThumb = leftSource.hand.get('thumb-tip');
+      const lIdxPose = lIdx ? frame.getJointPose(lIdx, refSpace) : null;
+      const lThumbPose = lThumb ? frame.getJointPose(lThumb, refSpace) : null;
+
+      if (lIdxPose) {
+        this.leftDetected = true;
+        const p = lIdxPose.transform.position;
+        this.leftTipPos.set(p.x, p.y, p.z);
+
+        if (this.iceReadyVisual && !isGameOver) {
+          this.leftIceOrb.visible = true;
+          this.leftIceOrb.position.copy(this.leftTipPos);
+          this.leftIceOrb.rotation.y += dt * 4.2;
+          this.leftIceOrb.rotation.x += dt * 2.4;
+        } else {
+          this.leftIceOrb.visible = false;
+        }
+
+        let isLPinch = false;
+        if (lThumbPose) {
+          const tp = lThumbPose.transform.position;
+          isLPinch = Math.hypot(p.x - tp.x, p.y - tp.y, p.z - tp.z) < 0.03;
+        }
+        if (
+          isLPinch &&
+          !this.leftPinching &&
+          this.iceReadyVisual &&
+          !isGameOver &&
+          nowMs - this.lastIceCastMs > 380
+        ) {
+          this.lastIceCastMs = nowMs;
+          this.onIceCast(this.leftTipPos.clone());
+        }
+        this.leftPinching = isLPinch;
+      } else {
+        this.leftDetected = false;
+        this.leftIceOrb.visible = false;
+      }
+    } else {
+      this.leftDetected = false;
+      this.leftIceOrb.visible = false;
+    }
+
+    // --- RIGHT HAND (fallback to left if right absent) ---
+    const steerSource = rightSource || leftSource;
+    if (!steerSource) {
       this.handDetected = false;
       this.markersGroup.visible = false;
       return;
     }
 
-    const indexTipSpace = handSource.hand.get('index-finger-tip');
-    const thumbTipSpace = handSource.hand.get('thumb-tip');
+    const indexTipSpace = steerSource.hand.get('index-finger-tip');
+    const thumbTipSpace = steerSource.hand.get('thumb-tip');
     const midMetaSpace =
-      handSource.hand.get('middle-finger-metacarpal') ||
-      handSource.hand.get('wrist');
+      steerSource.hand.get('middle-finger-metacarpal') ||
+      steerSource.hand.get('wrist');
 
     if (!indexTipSpace) {
       this.handDetected = false;
@@ -139,12 +216,11 @@ export class HandLockedTracker {
     }
 
     this.handDetected = true;
-    this.handedness = handSource.handedness;
+    this.handedness = steerSource.handedness;
 
     const ip = indexPose.transform.position;
     this.tipPos.set(ip.x, ip.y, ip.z);
 
-    // Use a stable blend of palm and fingertip so the runner feels glued to the hand without jitter
     if (palmPose) {
       const pp = palmPose.transform.position;
       this.handPos.set(
@@ -156,14 +232,12 @@ export class HandLockedTracker {
       this.handPos.copy(this.tipPos);
     }
 
-    // Visual cursor on hand
     this.markersGroup.visible = true;
     this.cursorMesh.position.copy(this.tipPos);
 
-    // Auto-calibrate during the first ~0.45s
     if (!this.calibrated) {
       this.calibrationSamples.push(this.handPos.clone());
-      if (this.calibrationSamples.length >= 18) {
+      if (this.calibrationSamples.length >= 16) {
         const avg = new THREE.Vector3();
         for (const s of this.calibrationSamples) avg.add(s);
         avg.divideScalar(this.calibrationSamples.length);
@@ -179,13 +253,11 @@ export class HandLockedTracker {
 
     this.anchorRing.position.set(this.handPos.x, this.tableY - 0.008, this.handPos.z);
 
-    // Normalized direct lateral position (-1 .. +1)
     const rawNorm = (this.handPos.x - this.centerX) / this.lateralRange;
     this.normX = THREE.MathUtils.clamp(rawNorm, -1, 1);
 
-    // Height above baseline & upward lift jump detection
     this.prevY = this.smoothedY;
-    this.smoothedY = this.smoothedY * 0.4 + this.handPos.y * 0.6;
+    this.smoothedY = this.smoothedY * 0.35 + this.handPos.y * 0.65;
     this.relY = this.smoothedY - this.tableY;
     const velY = dt > 0 ? (this.smoothedY - this.prevY) / dt : 0;
 
@@ -197,9 +269,11 @@ export class HandLockedTracker {
     }
 
     const lifted = this.relY > this.jumpHeight || (this.relY > 0.032 && velY > 0.36);
-    const tappedDown = this.relY < this.slideDepth || (this.relY < -0.012 && velY < -0.34);
+    // Reliable slide detection: works even on top of a solid wooden table!
+    const tappedDown =
+      this.relY < this.slideDepth ||
+      (velY < -0.22 && this.relY < 0.015);
 
-    // Pinch detection (great for restarting on Game Over too)
     let isPinchNow = false;
     if (thumbPose) {
       const tp = thumbPose.transform.position;

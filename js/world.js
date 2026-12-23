@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=5';
+import * as THREE from '../vendor/three.module.js?v=6';
 
 export const LANE_WIDTH = 2.35;
 export const LANE_X = [-LANE_WIDTH, 0, LANE_WIDTH];
@@ -866,15 +866,37 @@ export class ChristmasBoardWorld {
     const idx = Math.floor(Math.random() * this.giftBoxMats.length);
     const g = new THREE.Group();
     const box = new THREE.Mesh(this.geos.box, this.giftBoxMats[idx]);
-    box.scale.set(0.76, 0.76, 0.76);
+    box.scale.set(0.46, 0.46, 0.46);
     const r1 = new THREE.Mesh(this.geos.box, this.giftRibbonMats[idx]);
-    r1.scale.set(0.8, 0.78, 0.16);
+    r1.scale.set(0.49, 0.48, 0.1);
     const r2 = new THREE.Mesh(this.geos.box, this.giftRibbonMats[idx]);
-    r2.scale.set(0.16, 0.78, 0.8);
+    r2.scale.set(0.1, 0.48, 0.49);
     const bow = new THREE.Mesh(this.geos.box, this.giftRibbonMats[idx]);
-    bow.scale.set(0.38, 0.16, 0.22);
-    bow.position.y = 0.44;
+    bow.scale.set(0.24, 0.11, 0.14);
+    bow.position.y = 0.28;
     g.add(box, r1, r2, bow);
+    return g;
+  }
+
+  buildPowerup(type) {
+    const g = new THREE.Group();
+    const color = type === 'ice' ? 0x38bdf8 : 0xfacc15;
+    const mat = new THREE.MeshBasicMaterial({ color });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: type === 'ice' ? 0x7dd3fc : 0xfde047,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide
+    });
+    const core = new THREE.Mesh(
+      type === 'ice'
+        ? new THREE.OctahedronGeometry(0.42, 0)
+        : new THREE.IcosahedronGeometry(0.38, 0),
+      mat
+    );
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.64, 16), ringMat);
+    g.add(core, ring);
+    g.userData.ring = ring;
     return g;
   }
 
@@ -884,6 +906,7 @@ export class ChristmasBoardWorld {
     }
     chunk.obstacles = [];
     chunk.gifts = [];
+    chunk.powerups = [];
     chunk.reindeerAnim = [];
   }
 
@@ -975,8 +998,20 @@ export class ChristmasBoardWorld {
     if (Math.random() < 0.88) {
       const x = LANE_X[safeLane];
       for (let i = -2; i <= 1; i++) {
-        this.spawnGift(chunk, x, 0.86, i * 2.1);
+        this.spawnGift(chunk, x, 0.72, i * 2.1);
       }
+    }
+
+    // Power-up orb (Ice Spell or 5s Slow-Mo) appearing periodically on the road
+    if (!chunk.powerups) chunk.powerups = [];
+    if (this.distance > 18 && Math.random() < 0.46) {
+      const pType = Math.random() < 0.56 ? 'ice' : 'slowmo';
+      const px = LANE_X[safeLane];
+      const pz = 2.8;
+      const pMesh = this.buildPowerup(pType);
+      pMesh.position.set(px, 1.15, pz);
+      chunk.dynamicItems.add(pMesh);
+      chunk.powerups.push({ mesh: pMesh, type: pType, x: px, y: 1.15, zLocal: pz, collected: false });
     }
   }
 
@@ -1016,7 +1051,54 @@ export class ChristmasBoardWorld {
     return true;
   }
 
-  update(dt, speed, playing, onGift, onCrash) {
+  /**
+   * Cast an Ice Spell onto the road at an optional XR world position (from left hand).
+   * If no worldPos is given (desktop / fallback), blasts upcoming obstacles right ahead of Santa.
+   */
+  castIceSpellAt(worldPos = null) {
+    let targetX = this.runnerState.x;
+    let targetZ = -10;
+    if (worldPos) {
+      const local = this.root.worldToLocal(worldPos.clone());
+      targetX = THREE.MathUtils.clamp(local.x, -LANE_WIDTH * 1.4, LANE_WIDTH * 1.4);
+      targetZ = THREE.MathUtils.clamp(local.z, BOARD_BACK_Z + 2, 1.5);
+    }
+
+    let shattered = 0;
+    const blastRadius = 6.8;
+
+    for (const chunk of this.chunks) {
+      const cz = chunk.group.position.z;
+      for (const obs of chunk.obstacles) {
+        if (obs.hit) continue;
+        const wz = cz + obs.zLocal;
+        const dist = Math.hypot(obs.x - targetX, wz - targetZ);
+        const hitTarget = worldPos
+          ? dist < blastRadius
+          : wz < 1.5 && wz > -26 && Math.abs(obs.x - targetX) < LANE_WIDTH * 1.35;
+
+        if (hitTarget) {
+          obs.hit = true;
+          for (const child of chunk.dynamicItems.children) {
+            if (
+              Math.abs(child.position.x - obs.x) < 0.15 &&
+              Math.abs(child.position.z - obs.zLocal) < 0.15 &&
+              child.position.y < 0.4
+            ) {
+              child.visible = false;
+            }
+          }
+          this.spawnBurst(obs.x, 1.0, wz, 0x38bdf8, 12);
+          shattered++;
+        }
+      }
+    }
+
+    this.spawnBurst(targetX, 0.9, targetZ, 0x7dd3fc, 14);
+    return shattered;
+  }
+
+  update(dt, speed, playing, onGift, onCrash, onPowerup) {
     // Gently drift falling snowflakes
     const pos = this.snowSystem.geometry.getAttribute('position');
     for (let i = 0; i < pos.count; i++) {
@@ -1080,12 +1162,14 @@ export class ChristmasBoardWorld {
       }
     }
 
-    this.runner.position.y = this.runnerState.y;
+    this.runner.position.y = this.runnerState.sliding
+      ? Math.max(0, this.runnerState.y - 0.12)
+      : this.runnerState.y;
     this.runnerState.squash += (1 - this.runnerState.squash) * Math.min(1, dt * 14);
     const inv = 1 / Math.sqrt(Math.max(0.5, this.runnerState.squash));
     if (this.runnerState.sliding) {
-      this.runner.scale.set(1.12, 0.56, 1.12);
-      this.runner.rotation.x = 0.85;
+      this.runner.scale.set(1.12, 0.45, 1.12);
+      this.runner.rotation.x = 1.1;
     } else {
       this.runner.scale.set(inv, this.runnerState.squash, inv);
       this.runner.rotation.x *= 0.78;
@@ -1093,15 +1177,15 @@ export class ChristmasBoardWorld {
 
     const shadowScale = Math.max(0.38, 1 - this.runnerState.y * 0.22);
     this.runnerShadow.position.x = this.runnerState.x;
-    this.runnerShadow.scale.setScalar(this.runnerState.sliding ? shadowScale * 1.25 : shadowScale);
+    this.runnerShadow.scale.setScalar(this.runnerState.sliding ? shadowScale * 1.4 : shadowScale);
 
     // Stride / slide animation
     const { leftArm, rightArm, leftLeg, rightLeg } = this.runner.userData;
     if (this.runnerState.sliding) {
-      leftLeg.rotation.x = -1.2;
-      rightLeg.rotation.x = -1.05;
-      leftArm.rotation.x = -0.9;
-      rightArm.rotation.x = -0.9;
+      leftLeg.rotation.x = -1.35;
+      rightLeg.rotation.x = -1.2;
+      leftArm.rotation.x = -1.1;
+      rightArm.rotation.x = -1.1;
     } else if (playing && this.runnerState.grounded) {
       this.runnerState.stridePhase += dt * (7 + speed * 0.65);
       const s = Math.sin(this.runnerState.stridePhase) * 0.85;
@@ -1122,7 +1206,7 @@ export class ChristmasBoardWorld {
       rightArm.rotation.x *= 0.82;
     }
 
-    // Animate gifts, reindeer bobbing & collisions
+    // Animate gifts, power-ups, reindeer bobbing & collisions
     const rX = this.runnerState.x;
     const rY = this.runnerState.y;
     const t = performance.now() * 0.005;
@@ -1139,11 +1223,27 @@ export class ChristmasBoardWorld {
         gift.mesh.rotation.y += dt * 2.8;
         if (!playing) continue;
         const wz = cz + gift.zLocal;
-        if (Math.abs(wz) < 0.92 && Math.abs(gift.x - rX) < 0.95 && Math.abs(gift.y - (rY + 0.9)) < 1.25) {
+        if (Math.abs(wz) < 0.92 && Math.abs(gift.x - rX) < 0.95 && Math.abs(gift.y - (rY + 0.85)) < 1.25) {
           gift.collected = true;
           gift.mesh.visible = false;
-          this.spawnBurst(gift.x, gift.y, wz, 0xffd166, 8);
+          this.spawnBurst(gift.x, gift.y, wz, 0xffd166, 7);
           if (onGift) onGift();
+        }
+      }
+
+      if (chunk.powerups) {
+        for (const p of chunk.powerups) {
+          if (p.collected) continue;
+          p.mesh.rotation.y += dt * 3.5;
+          p.mesh.position.y = p.y + Math.sin(t * 1.8 + p.x) * 0.18;
+          if (!playing) continue;
+          const wz = cz + p.zLocal;
+          if (Math.abs(wz) < 1.0 && Math.abs(p.x - rX) < 1.05) {
+            p.collected = true;
+            p.mesh.visible = false;
+            this.spawnBurst(p.x, p.y, wz, p.type === 'ice' ? 0x38bdf8 : 0xfacc15, 10);
+            if (onPowerup) onPowerup(p.type);
+          }
         }
       }
 

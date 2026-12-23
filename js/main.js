@@ -1,9 +1,10 @@
-import * as THREE from '../vendor/three.module.js?v=5';
-import { ChristmasBoardWorld } from './world.js?v=5';
-import { HandLockedTracker } from './handTracker.js?v=5';
-import { SoundFX } from './audio.js?v=5';
+import * as THREE from '../vendor/three.module.js?v=6';
+import { ChristmasBoardWorld } from './world.js?v=6';
+import { HandLockedTracker } from './handTracker.js?v=6';
+import { SoundFX } from './audio.js?v=6';
 
 const STORAGE_BEST_KEY = 'santa_tabletop_mr_best';
+const STORAGE_HEIGHT_KEY = 'santa_tabletop_mr_height_offset';
 
 const state = {
   phase: 'ready', // 'ready' | 'playing' | 'gameover'
@@ -15,9 +16,14 @@ const state = {
   score: 0,
   gifts: 0,
   bestScore: Number(localStorage.getItem(STORAGE_BEST_KEY) || 0),
+  heightOffset: Number(localStorage.getItem(STORAGE_HEIGHT_KEY) || 0), // meters (-0.40 .. +0.40)
   speed: 0,
   maxSpeed: 21,
-  gameOverAtMs: 0
+  gameOverAtMs: 0,
+
+  // Power-ups
+  iceCharges: 0,
+  slowMoTimer: 0 // seconds remaining (5.0s max)
 };
 
 const dom = {
@@ -33,11 +39,24 @@ const dom = {
   btnCalibrate: document.getElementById('btn-calibrate'),
   btnMusic: document.getElementById('btn-music'),
   btnExitXR: document.getElementById('btn-exit-xr'),
+  btnCastIce: document.getElementById('btn-cast-ice'),
+
+  heightDownStart: document.getElementById('height-down-start'),
+  heightUpStart: document.getElementById('height-up-start'),
+  heightValStart: document.getElementById('height-val-start'),
+  heightDownOver: document.getElementById('height-down-over'),
+  heightUpOver: document.getElementById('height-up-over'),
+  heightValOver: document.getElementById('height-val-over'),
 
   xrStatusBadge: document.getElementById('xr-status-badge'),
   handDot: document.getElementById('hand-dot'),
   handText: document.getElementById('hand-text'),
   liftBar: document.getElementById('lift-bar'),
+
+  icePill: document.getElementById('ice-pill'),
+  iceCount: document.getElementById('ice-count'),
+  slowMoPill: document.getElementById('slowmo-pill'),
+  slowMoTime: document.getElementById('slowmo-time'),
 
   scoreVal: document.getElementById('score-val'),
   giftVal: document.getElementById('gift-val'),
@@ -59,17 +78,16 @@ const dom = {
   touchPad: document.getElementById('touch-pad'),
   btnLaneLeft: document.getElementById('btn-lane-left'),
   btnJump: document.getElementById('btn-jump'),
+  btnSlide: document.getElementById('btn-slide'),
   btnLaneRight: document.getElementById('btn-lane-right')
 };
 
-// Surface any unexpected runtime error cleanly in Quest 3 UI
 window.addEventListener('error', (e) => {
   if (dom.xrStatusBadge) {
     dom.xrStatusBadge.textContent = `Error: ${e.message || 'Unknown error'}`;
   }
 });
 
-// Standard WebGLRenderer (no localClippingEnabled for guaranteed Quest 3 compatibility)
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
   alpha: true,
@@ -83,19 +101,15 @@ dom.container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 
-// Crisp winter twilight/morning lighting
 const hemiLight = new THREE.HemisphereLight(0xeef6ff, 0x7c8ea0, 1.15);
 scene.add(hemiLight);
-
 const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.1);
 sunLight.position.set(10, 22, 12);
 scene.add(sunLight);
-
 const fillLight = new THREE.DirectionalLight(0x9bd3ff, 0.45);
 fillLight.position.set(-10, 8, -12);
 scene.add(fillLight);
 
-// Camera framing the compact tabletop board game nicely in desktop preview
 const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.05, 120);
 camera.position.set(0, 13.5, 18.5);
 camera.lookAt(0, 1.0, -9.5);
@@ -107,13 +121,14 @@ const sound = new SoundFX();
 
 const handTracker = new HandLockedTracker(scene, {
   onJump: () => {
-    if (state.phase === 'playing') {
-      performJump();
-    }
+    if (state.phase === 'playing') performJump();
   },
   onSlide: () => {
-    if (state.phase === 'playing') {
-      performSlide();
+    if (state.phase === 'playing') performSlide();
+  },
+  onIceCast: (leftTipWorldPos) => {
+    if (state.phase === 'playing' && state.iceCharges > 0) {
+      castIceSpell(leftTipWorldPos);
     }
   },
   onLiftRestart: () => {
@@ -124,10 +139,9 @@ const handTracker = new HandLockedTracker(scene, {
   }
 });
 
-// Light winter backdrop for desktop preview only
 document.body.classList.add('preview-mode');
 
-// --- Game Actions ---
+// --- Actions ---
 function performJump() {
   if (world.triggerJump()) {
     sound.playJump();
@@ -137,6 +151,50 @@ function performJump() {
 function performSlide() {
   if (world.triggerSlide()) {
     sound.playSlide();
+  }
+}
+
+function castIceSpell(worldPos = null) {
+  if (state.iceCharges <= 0) return;
+  state.iceCharges -= 1;
+  handTracker.setIceReady(state.iceCharges > 0);
+  const shattered = world.castIceSpellAt(worldPos);
+  sound.playIceBlast();
+  if (shattered > 0) {
+    state.score += shattered * 25;
+  }
+  updatePowerupHUD();
+}
+
+function adjustHeight(deltaMeters) {
+  state.heightOffset = THREE.MathUtils.clamp(
+    Math.round((state.heightOffset + deltaMeters) * 100) / 100,
+    -0.4,
+    0.4
+  );
+  localStorage.setItem(STORAGE_HEIGHT_KEY, String(state.heightOffset));
+  sound.playButton();
+  updateHeightLabels();
+  applyXRPlacement();
+}
+
+function updateHeightLabels() {
+  const cm = Math.round(state.heightOffset * 100);
+  const label = cm === 0 ? '0 cm' : cm > 0 ? `+${cm} cm` : `${cm} cm`;
+  if (dom.heightValStart) dom.heightValStart.textContent = label;
+  if (dom.heightValOver) dom.heightValOver.textContent = label;
+}
+
+function updatePowerupHUD() {
+  dom.iceCount.textContent = String(state.iceCharges);
+  dom.icePill.classList.toggle('hidden', state.iceCharges <= 0);
+  dom.btnCastIce.classList.toggle('hidden', state.iceCharges <= 0 || state.phase !== 'playing');
+
+  if (state.slowMoTimer > 0) {
+    dom.slowMoPill.classList.remove('hidden');
+    dom.slowMoTime.textContent = `${state.slowMoTimer.toFixed(1)}s`;
+  } else {
+    dom.slowMoPill.classList.add('hidden');
   }
 }
 
@@ -155,6 +213,9 @@ function startGame() {
   state.score = 0;
   state.gifts = 0;
   state.speed = 11.2;
+  state.iceCharges = 0;
+  state.slowMoTimer = 0;
+  handTracker.setIceReady(false);
 
   dom.startScreen.classList.add('hidden');
   dom.gameOverScreen.classList.add('hidden');
@@ -163,6 +224,7 @@ function startGame() {
     dom.touchPad.classList.remove('hidden');
   }
   updateLaneDots(0);
+  updatePowerupHUD();
   updateHUD();
 }
 
@@ -170,7 +232,9 @@ function endGame(obsType) {
   if (state.phase === 'gameover') return;
   state.phase = 'gameover';
   state.speed = 0;
+  state.slowMoTimer = 0;
   state.gameOverAtMs = performance.now();
+  handTracker.setIceReady(false);
   sound.playCrash();
 
   const totalScore = Math.floor(state.score);
@@ -179,10 +243,8 @@ function endGame(obsType) {
     localStorage.setItem(STORAGE_BEST_KEY, String(state.bestScore));
   }
 
-  // Always show the 3D in-world Game Over board right above the tabletop diorama in MR!
   world.setGameOverVisible(true, totalScore, state.gifts, state.bestScore);
 
-  // Also update HTML overlay (visible in desktop preview & as backup in XR)
   dom.finalScore.textContent = totalScore.toLocaleString('en-US');
   dom.finalGifts.textContent = state.gifts.toLocaleString('en-US');
   dom.finalDist.textContent = `${Math.floor(world.distance)} m`;
@@ -197,12 +259,9 @@ function endGame(obsType) {
       ? 'Bumped a reindeer! Lift your hand up to jump over.'
       : 'Hit a barrier! Lift your hand up to jump.';
 
-  if (!state.xrActive) {
-    dom.gameOverScreen.classList.remove('hidden');
-  } else {
-    // In Quest 3 MR, keep DOM overlay uncluttered and also offer a small restart chip
-    dom.gameOverScreen.classList.remove('hidden');
-  }
+  updateHeightLabels();
+  updatePowerupHUD();
+  dom.gameOverScreen.classList.remove('hidden');
 }
 
 function updateHUD() {
@@ -218,30 +277,39 @@ function updateHUD() {
     if (handTracker.handDetected) {
       const side = handTracker.handedness === 'right' ? 'Right' : 'Left';
       dom.handText.textContent = handTracker.calibrated
-        ? `${side} hand locked · Move L/R · Lift to jump`
+        ? `${side} hand · Lift: Jump · Down: Slide`
         : `Calibrating ${side.toLowerCase()} hand...`;
       dom.handDot.className = handTracker.calibrated ? 'dot ready' : 'dot warn';
     } else {
       dom.handText.textContent = 'Hold your right hand above the table';
       dom.handDot.className = 'dot idle';
     }
-    const liftPct = THREE.MathUtils.clamp((handTracker.relY + 0.015) / 0.08, 0.08, 1);
+    const liftPct = THREE.MathUtils.clamp((handTracker.relY + 0.025) / 0.09, 0.08, 1);
     dom.liftBar.style.height = `${Math.round(liftPct * 100)}%`;
   } else {
-    dom.handText.textContent = 'Desktop preview · Auto-run ON';
+    dom.handText.textContent =
+      state.iceCharges > 0
+        ? 'Ice ready! Press F or tap Cast Ice'
+        : 'Preview · ↑ Jump · ↓ Slide · F Ice';
     dom.handDot.className = 'dot preview';
-    dom.liftBar.style.height = world.runnerState.grounded ? '20%' : '95%';
+    dom.liftBar.style.height = world.runnerState.sliding
+      ? '8%'
+      : world.runnerState.grounded
+      ? '26%'
+      : '95%';
   }
 
   updateLaneDots(world.runnerState.lane);
+  updatePowerupHUD();
 }
 
 function applyXRPlacement() {
   if (!state.xrActive) {
     world.applyPlacement('preview');
+    world.root.position.y = state.heightOffset * 2.5;
     return;
   }
-  const deskY = handTracker.calibrated ? handTracker.tableY : 0.72;
+  const deskY = (handTracker.calibrated ? handTracker.tableY : 0.72) + state.heightOffset;
   const centerX = handTracker.calibrated ? handTracker.centerX : 0;
   const centerZ = handTracker.calibrated ? handTracker.centerZ : -0.34;
   world.applyPlacement('tabletop', deskY, centerX, centerZ);
@@ -308,9 +376,7 @@ async function startXRSession() {
       camera.position.set(0, 13.5, 18.5);
       camera.lookAt(0, 1.0, -9.5);
       world.applyPlacement('preview');
-      if (state.phase === 'playing') {
-        dom.touchPad.classList.remove('hidden');
-      }
+      if (state.phase === 'playing') dom.touchPad.classList.remove('hidden');
     });
   } catch (err) {
     console.warn('XR session failed:', err);
@@ -319,7 +385,7 @@ async function startXRSession() {
   }
 }
 
-// --- Events ---
+// --- Event Listeners ---
 dom.btnStartXR.addEventListener('click', startXRSession);
 dom.btnStartDemo.addEventListener('click', startGame);
 dom.btnRestart.addEventListener('click', () => {
@@ -329,11 +395,8 @@ dom.btnRestart.addEventListener('click', () => {
 
 dom.btnCalibrate.addEventListener('click', () => {
   sound.playButton();
-  if (handTracker.calibrateImmediate()) {
-    applyXRPlacement();
-  } else {
-    handTracker.requestCalibration();
-  }
+  if (handTracker.calibrateImmediate()) applyXRPlacement();
+  else handTracker.requestCalibration();
 });
 
 dom.btnMusic.addEventListener('click', () => {
@@ -341,11 +404,19 @@ dom.btnMusic.addEventListener('click', () => {
   dom.btnMusic.textContent = on ? 'Music: ON' : 'Music: OFF';
 });
 
+dom.btnCastIce.addEventListener('click', () => castIceSpell(null));
+
 dom.btnExitXR.addEventListener('click', () => {
   if (state.xrSession) state.xrSession.end();
 });
 
-// Touch/click desktop controls
+// Board height adjustment buttons (Start Screen + Game Over)
+dom.heightDownStart.addEventListener('click', () => adjustHeight(-0.04));
+dom.heightUpStart.addEventListener('click', () => adjustHeight(0.04));
+dom.heightDownOver.addEventListener('click', () => adjustHeight(-0.04));
+dom.heightUpOver.addEventListener('click', () => adjustHeight(0.04));
+
+// Preview touch pad
 dom.btnLaneLeft.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   world.setRunnerLane(world.runnerState.lane - 1);
@@ -359,8 +430,12 @@ dom.btnJump.addEventListener('pointerdown', (e) => {
   if (state.phase === 'playing') performJump();
   else startGame();
 });
+dom.btnSlide.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (state.phase === 'playing') performSlide();
+});
 
-// Keyboard controls for preview
+// Keyboard preview controls
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
@@ -374,6 +449,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
     e.preventDefault();
     if (state.phase === 'playing') performSlide();
+  } else if (e.code === 'KeyF' || e.code === 'KeyQ') {
+    if (state.phase === 'playing') castIceSpell(null);
   }
 });
 
@@ -391,28 +468,23 @@ renderer.setAnimationLoop((now, frame) => {
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
-  // Hand tracking inside Quest 3 MR
+  // Slow-motion countdown (5 seconds at 45% speed!)
+  let timeScale = 1.0;
+  if (state.slowMoTimer > 0 && state.phase === 'playing') {
+    state.slowMoTimer = Math.max(0, state.slowMoTimer - dt);
+    timeScale = 0.45;
+  }
+
   if (state.xrActive && frame && state.xrRefSpace && state.xrSession) {
     const wasCalibrated = handTracker.calibrated;
-    handTracker.update(
-      frame,
-      state.xrRefSpace,
-      state.xrSession,
-      dt,
-      state.phase === 'gameover'
-    );
+    handTracker.update(frame, state.xrRefSpace, state.xrSession, dt, state.phase === 'gameover');
 
-    // Automatically place board once initial calibration locks on
     if (!wasCalibrated && handTracker.calibrated) {
       applyXRPlacement();
     }
-
-    // Glue Santa runner directly to hand left/right position
     if (state.phase === 'playing' && handTracker.handDetected && handTracker.calibrated) {
       world.setTargetNormX(handTracker.normX);
     }
-
-    // Allow poking the 3D PLAY AGAIN button directly with index fingertip!
     if (
       state.phase === 'gameover' &&
       handTracker.handDetected &&
@@ -426,10 +498,10 @@ renderer.setAnimationLoop((now, frame) => {
     }
   }
 
-  // Smooth auto-run speed progression
   if (state.phase === 'playing') {
-    const targetSpeed = Math.min(state.maxSpeed, 11.2 + world.distance * 0.025);
-    state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 3.5);
+    const baseSpeed = Math.min(state.maxSpeed, 11.2 + world.distance * 0.025);
+    const targetSpeed = baseSpeed * timeScale;
+    state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 4.5);
     state.score += state.speed * dt * 1.5;
   } else if (state.phase === 'ready' && !state.xrActive) {
     camera.position.x = Math.sin(now * 0.0004) * 1.8;
@@ -437,7 +509,7 @@ renderer.setAnimationLoop((now, frame) => {
   }
 
   world.update(
-    dt,
+    dt * timeScale,
     state.speed,
     state.phase === 'playing',
     () => {
@@ -447,6 +519,17 @@ renderer.setAnimationLoop((now, frame) => {
     },
     (obsType) => {
       endGame(obsType);
+    },
+    (pType) => {
+      if (pType === 'ice') {
+        state.iceCharges += 1;
+        handTracker.setIceReady(true);
+        sound.playPowerup();
+      } else if (pType === 'slowmo') {
+        state.slowMoTimer = 5.0;
+        sound.playSlowMo();
+      }
+      updatePowerupHUD();
     }
   );
 
@@ -460,4 +543,5 @@ renderer.setAnimationLoop((now, frame) => {
 });
 
 dom.bestVal.textContent = state.bestScore.toLocaleString('en-US');
+updateHeightLabels();
 checkXRSupport();

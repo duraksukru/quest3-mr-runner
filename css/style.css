@@ -398,9 +398,9 @@ body.xr-active {
   border-radius: var(--radius-lg);
   padding: 10px;
   display: grid;
-  grid-template-columns: 1fr 1.3fr 1fr;
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
-  width: 244px;
+  width: 316px;
 }
 
 .pad-btn {
@@ -409,7 +409,7 @@ body.xr-active {
   background: rgba(255, 255, 255, 0.1);
   color: var(--text-main);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 12px;
   padding: 11px 6px;
   cursor: pointer;
 }
@@ -423,6 +423,87 @@ body.xr-active {
   background: rgba(245, 184, 46, 0.22);
   border-color: rgba(245, 184, 46, 0.55);
   color: #fde68a;
+}
+
+.pad-btn.slide {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+/* Board height adjuster on Start & Game Over screens */
+.height-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+}
+
+.height-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.height-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.height-btn {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.height-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.height-val {
+  min-width: 54px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--accent-gold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Power-up HUD pills */
+.stat-pill.power-ice {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(14, 58, 92, 0.85);
+}
+
+.stat-pill.power-ice .stat-value {
+  color: #7dd3fc;
+}
+
+.stat-pill.power-slow {
+  border-color: rgba(250, 204, 21, 0.65);
+  background: rgba(78, 58, 12, 0.85);
+}
+
+.stat-pill.power-slow .stat-value {
+  color: #fde047;
+}
+
+.chip-btn.ice-btn {
+  background: rgba(14, 165, 233, 0.9);
+  color: #082032;
+  border-color: transparent;
 }
 
 @media (max-width: 600px) {

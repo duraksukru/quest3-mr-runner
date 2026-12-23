@@ -11,7 +11,7 @@
     />
     <meta
       name="description"
-      content="A cozy snowy Christmas tabletop mixed reality runner for Meta Quest 3 with hand-locked steering, lift-to-jump, reindeer, gifts, and Jingle Bells music."
+      content="A cozy snowy Christmas tabletop mixed reality runner for Meta Quest 3 with hand-locked steering, jump & slide, Ice Spell, 5s Slow-Mo, reindeer, gifts, and chill Christmas music."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,7 +19,7 @@
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./css/style.css?v=5" />
+    <link rel="stylesheet" href="./css/style.css?v=6" />
   </head>
   <body>
     <div id="canvas-host" aria-label="3D Christmas Tabletop Mixed Reality Scene"></div>
@@ -45,9 +45,18 @@
               <span class="stat-label">Best</span>
               <span id="best-val" class="stat-value">0</span>
             </div>
+            <div id="ice-pill" class="stat-pill power-ice hidden">
+              <span class="stat-label">Ice Spell</span>
+              <span id="ice-count" class="stat-value">0</span>
+            </div>
+            <div id="slowmo-pill" class="stat-pill power-slow hidden">
+              <span class="stat-label">Slow-Mo</span>
+              <span id="slowmo-time" class="stat-value">5.0s</span>
+            </div>
           </div>
 
           <div class="hud-actions">
+            <button id="btn-cast-ice" class="chip-btn ice-btn hidden" type="button">Cast Ice (F)</button>
             <button id="btn-calibrate" class="chip-btn hidden" type="button">Align Board</button>
             <button id="btn-music" class="chip-btn" type="button">Music: ON</button>
             <button id="btn-exit-xr" class="chip-btn danger hidden" type="button">Exit MR</button>
@@ -57,7 +66,7 @@
         <div class="hud-sub-row">
           <div class="hand-pill">
             <span id="hand-dot" class="dot preview"></span>
-            <span id="hand-text">Desktop preview · Auto-run ON</span>
+            <span id="hand-text">Preview · ↑ Jump · ↓ Slide · F Ice</span>
             <div class="lift-meter" title="Hand height">
               <div id="lift-bar" class="lift-bar"></div>
             </div>
@@ -80,7 +89,8 @@
       <!-- Desktop / Touch Controls -->
       <aside id="touch-pad" class="hidden" aria-label="Preview controls">
         <button id="btn-lane-left" class="pad-btn" type="button">← Left</button>
-        <button id="btn-jump" class="pad-btn jump" type="button">Jump</button>
+        <button id="btn-jump" class="pad-btn jump" type="button">Jump ↑</button>
+        <button id="btn-slide" class="pad-btn slide" type="button">Slide ↓</button>
         <button id="btn-lane-right" class="pad-btn" type="button">Right →</button>
       </aside>
 
@@ -89,27 +99,32 @@
         <div class="card">
           <h1>Santa's Tabletop MR</h1>
           <p class="subtitle">
-            A cozy snowy Christmas board game right on your table. Santa runs automatically—steer
-            with your hand, jump over reindeer &amp; candy barriers, and collect gifts!
+            A cozy snowy Christmas village right on your table. Collect gifts, grab Ice Spells for
+            your left hand, and trigger 5s Slow-Mo!
           </p>
           <div id="xr-status-badge" class="status-badge">Checking WebXR...</div>
 
+          <div class="height-bar">
+            <span class="height-label">Board Height</span>
+            <div class="height-controls">
+              <button id="height-down-start" class="height-btn" type="button">− Down</button>
+              <span id="height-val-start" class="height-val">0 cm</span>
+              <button id="height-up-start" class="height-btn" type="button">+ Up</button>
+            </div>
+          </div>
+
           <div class="guide-list">
             <div class="guide-item">
-              <span>Steer left / right</span>
-              <span class="guide-key">Move hand (← / →)</span>
+              <span>Steer / Jump / Slide</span>
+              <span class="guide-key">L/R · Lift ↑ · Tap ↓</span>
             </div>
             <div class="guide-item">
-              <span>Jump obstacles</span>
-              <span class="guide-key">Lift hand up (Space)</span>
+              <span>Ice Spell (Left hand)</span>
+              <span class="guide-key">Pinch left hand (F)</span>
             </div>
             <div class="guide-item">
-              <span>Slide under arches</span>
-              <span class="guide-key">Tap hand down (↓)</span>
-            </div>
-            <div class="guide-item">
-              <span>Restart after crash</span>
-              <span class="guide-key">Tap 3D button / Raise hand</span>
+              <span>Slow Motion (5 sec)</span>
+              <span class="guide-key">Golden Star Orb</span>
             </div>
           </div>
 
@@ -124,7 +139,7 @@
         </div>
       </section>
 
-      <!-- Game Over Overlay (paired with guaranteed 3D in-world Game Over board in MR) -->
+      <!-- Game Over Overlay -->
       <section id="gameover-screen" class="modal-backdrop hidden">
         <div class="card">
           <h2>Game Over!</h2>
@@ -149,6 +164,15 @@
             </div>
           </div>
 
+          <div class="height-bar">
+            <span class="height-label">Board Height</span>
+            <div class="height-controls">
+              <button id="height-down-over" class="height-btn" type="button">− Down</button>
+              <span id="height-val-over" class="height-val">0 cm</span>
+              <button id="height-up-over" class="height-btn" type="button">+ Up</button>
+            </div>
+          </div>
+
           <div class="btn-group">
             <button id="btn-restart" class="btn-primary" type="button">Play Again</button>
           </div>
@@ -156,6 +180,6 @@
       </section>
     </div>
 
-    <script type="module" src="./js/main.js?v=5"></script>
+    <script type="module" src="./js/main.js?v=6"></script>
   </body>
 </html>
